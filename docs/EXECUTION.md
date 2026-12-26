@@ -25,8 +25,8 @@ Discovery v1.1 consolidado, decisões de infraestrutura/custódia aprovadas e de
 | Publicação | Link de trilha contém apenas vídeos publicados; nenhum compartilhamento involuntário de pasta; bloqueio parcial tratado; novas inclusões privadas até confirmação. |
 | Player | Lista lateral e player grande no desktop; lista abaixo no mobile; seleção de vídeo e navegação por teclado; não prometer detecção de progresso/autoplay sem API do embed. |
 
-## Gate 2 — Protótipo navegável e validação de UX (aguardando aprovação da recomendação PoC)
-Landing editorial, configuração, countdown, gravação, revisão, biblioteca, trilhas do criador, playlists pessoais, compartilhamento e player de vídeo/trilha. Seguir [especificação de UX](UX-FLOWS.md) e apresentar protótipo clicável com estados felizes/tristes, desktop e mobile. Estados de permissão, vazio, erro e confirmação de exclusão. Apresentar ao responsável e aguardar aprovação.
+## Gate 2 — Protótipo navegável e validação de UX (v01 entregue; aguardando aceite)
+Landing editorial, configuração, countdown, gravação, revisão, biblioteca, trilhas do criador, playlists pessoais, compartilhamento e player de vídeo/trilha. Seguir [especificação de UX](UX-FLOWS.md) e apresentar protótipo clicável com estados felizes/tristes, desktop e mobile. Estados de permissão, vazio, erro e confirmação de exclusão. [Protótipo v01 e roteiro de aceite](design/prototypes/rekfy/v01/README.md) entregues; teste de interação em Chromium e revisão visual desktop/mobile realizados. Sem integração real. Aguardar aprovação do responsável; lacunas do Gate 1 permanecem abertas.
 
 ## Gate 3 — Implementação incremental
 - Importar módulos selecionados com licença e manifesto de origem (THIRD_PARTY_NOTICES.md); UI própria; monitorar memória/codec.

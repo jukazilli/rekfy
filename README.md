@@ -3,7 +3,7 @@
 Gravador de tela web da Satortenet, voltado a suporte técnico, implantação, TI e treinamento de clientes.
 
 **Endereço planejado:** `rekfy.satortenet.com` (ainda não publicado).  
-**Fase:** discovery v1.1 aprovado; PoC de motor executada parcialmente (fontes sintéticas e navegador headless); validação real/Drive e protótipo pendentes. Implementação do produto continua aguardando aprovação.
+**Fase:** discovery v1.1 aprovado; PoC de motor executada parcialmente (fontes sintéticas e navegador headless); validação real/Drive pendente; protótipo navegável v01 pronto para revisão. Implementação do produto continua aguardando aprovação.
 
 ## Documentação
 - [Discovery e escopo do MVP](docs/DISCOVERY.md)
@@ -11,6 +11,7 @@ Gravador de tela web da Satortenet, voltado a suporte técnico, implantação, T
 - [Plano de execução e critérios de aceite](docs/EXECUTION.md)
 - [Especificação de fluxos e UX](docs/UX-FLOWS.md)
 - [PoC técnica — resultados e recomendação](docs/poc/RECORDER-POC.md)
+- [Protótipo navegável v01 e roteiro de aceite](docs/design/prototypes/rekfy/v01/README.md)
 
 ## Princípios
 - Uma ferramenta principal, sem instalação e sem login obrigatório para gravar ou baixar.
@@ -20,4 +21,4 @@ Gravador de tela web da Satortenet, voltado a suporte técnico, implantação, T
 - Identidade visual própria, Poppins, editorial e baixa densidade.
 - Monetização inicial via AdSense em páginas públicas e blog; sem anúncios no gravador ou player.
 
-**Gate de execução:** autorização dada para a prova de conceito isolada, não para importar código de terceiros na aplicação, configurar produção ou implementar o produto definitivo. O motor foi testado com fontes sintéticas; captura real, Drive e protótipo ainda precisam de validação.
+**Gate de execução:** autorização dada para a prova de conceito isolada e protótipo de UX, não para importar código de terceiros na aplicação, configurar produção ou implementar o produto definitivo. O motor foi testado com fontes sintéticas; captura real, Drive e aceite do protótipo pelo responsável ainda precisam de validação.
