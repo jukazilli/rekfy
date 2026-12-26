@@ -15,6 +15,6 @@ Data base: 26/12/2026. Infraestrutura e custódia aprovadas em 26/12/2026; detal
 | [009](0009-custodia-video.md) | Custódia e responsabilidades por arquivos | PoC integrada |
 | [010](0010-ambientes-cicd-custos.md) | Ambientes, CI/CD e custos | Identificar recurso existente |
 | [011](0011-trilhas-pastas-drive.md) | Trilhas físicas e organização no Drive | CRUD e reconciliação |
-| [012](0012-experiencias-criador-espectador.md) | Separar criador e espectador; player de trilha | Protótipo aprovado |
+| [012](0012-experiencias-criador-espectador.md) | Separar criador e espectador; player de trilha | [Protótipo v01 entregue](../design/prototypes/rekfy/v01/README.md); aceite pendente |
 
 Ao alterar uma decisão, registrar nova ADR ou marcar a anterior como substituída. Fixar a revisão dos projetos de terceiros após a PoC, antes da importação.

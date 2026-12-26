@@ -1,5 +1,5 @@
 # ADR 012 — Experiências distintas para criar e assistir
-Status: Direção solicitada pelo responsável; protótipo pendente | 26/12/2026
+Status: Direção solicitada pelo responsável; protótipo v01 entregue, aceite pendente | 26/12/2026
 
 ## Contexto
 Um analista precisa gravar/publicar rapidamente; um cliente precisa consumir um treinamento sem distrações. Mesma pessoa pode fazer ambos, não são papéis rígidos de cadastro.

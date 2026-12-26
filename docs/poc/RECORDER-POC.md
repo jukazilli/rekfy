@@ -57,7 +57,7 @@ UI ScreenREC: início após aproximadamente 3,927 s (contagem de 3 s + inicializ
 - Desktop real Windows/macOS/Linux Chrome/Edge: seleção de aba/janela/tela, áudio real do sistema/mic, permissões/cancelamento e captura em segundo plano. Firefox/Safari por matriz de capacidade, não prometer equivalência.
 - Gravações 10/30 min com RAM total, CPU, tempo, A/V drift, quota/refresh/encerramento e persistência OPFS/IndexedDB, teste duração/seek do container.
 - Validação Drive **não realizada**: não há credenciais OAuth da aplicação nem conta de teste autorizada acessível neste ambiente. Teste prévio informado pelo responsável continua evidência inicial; validar num origin autorizado, pessoal/Workspace, estrutura de trilha e upload resumable, permissões de leitor por vídeo, iframe e fallback. Nenhum projeto Google, Neon, Cloudflare ou domínio modificado.
-- Aprovar recomendação de base, produzir protótipo de criador/espectador navegável e validar com titular antes da implementação. Identificar banco Neon existente antes de migrações.
+- Aprovar recomendação de base e validar com titular o [protótipo navegável v01 já entregue](../design/prototypes/rekfy/v01/README.md) antes da implementação. Identificar banco Neon existente antes de migrações.
 - Prova de conceito não fecha gate integral; não publicar ou prometer desempenho, segurança, compatibilidade, Drive ou gravação ilimitada com evidências parciais.
 
 Evidência de testes sintéticos: [results.json](results.json). Arquivos WebM de teste e logs brutos permaneceram apenas em scratch, sem mídia no Git.

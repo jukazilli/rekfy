@@ -21,3 +21,6 @@ Abra `prototype.html` localmente em um navegador moderno. O arquivo é autoconti
 - Nenhum recurso Cloudflare/Neon/Google foi modificado. Implementação e configuração de produção ainda bloqueadas pelo aceite e as lacunas técnicas da PoC.
 
 Referências: [UX-FLOWS](../../../UX-FLOWS.md) · [EXECUTION](../../../EXECUTION.md) · [PoC](../../../poc/RECORDER-POC.md).
+
+## Reproduzir o smoke test
+O arquivo [smoke.cjs](smoke.cjs) usa Playwright/Chromium. Em um ambiente com Node e Playwright instalados e Chromium disponível, execute `node docs/design/prototypes/rekfy/v01/smoke.cjs` na raiz do repo. O teste serve HTML local por uma rota virtual sem rede externa; grava screenshots no diretório temporário do sistema. Se usar Chromium empacotado com @sparticuz/chromium, a variável `REKFY_CHROMIUM_MODULE` pode apontar para o módulo local. A versão portátil foi executada novamente no ambiente de trabalho com Chromium headless e passou. Não instala dependências do app nem cobre captura real.

@@ -5,6 +5,10 @@ Gravador de tela web da Satortenet, voltado a suporte técnico, implantação, T
 **Endereço planejado:** `rekfy.satortenet.com` (ainda não publicado).  
 **Fase:** discovery v1.1 aprovado; PoC de motor executada parcialmente (fontes sintéticas e navegador headless); validação real/Drive pendente; protótipo navegável v01 pronto para revisão. Implementação do produto continua aguardando aprovação.
 
+## Continuidade com Gemini
+- [Passagem de contexto e plano de retomada](docs/HANDOFF.md)
+- [Instruções para o agente](GEMINI.md)
+
 ## Documentação
 - [Discovery e escopo do MVP](docs/DISCOVERY.md)
 - [Índice de decisões de arquitetura (ADRs)](docs/adr/README.md)
