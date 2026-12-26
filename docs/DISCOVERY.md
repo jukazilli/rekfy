@@ -1,6 +1,6 @@
 # Rekfy — Discovery consolidado v1.1
 
-Data: 26/12/2026 | Estado: infraestrutura e modelo de custódia aprovados pelo responsável; trilhas e UX incorporadas; PoC e protótipo pendentes
+Data: 26/12/2026 | Estado: infraestrutura e modelo de custódia aprovados pelo responsável; trilhas e UX incorporadas; PoC do motor parcialmente concluída; captura real, integração Drive e protótipo pendentes
 
 ## Problema e proposta
 Profissionais de suporte, implantação e TI precisam demonstrar procedimentos, reproduzir erros e orientar clientes rapidamente, sem reuniões ou longas mensagens. A Rekfy propõe: **grave, revise, compartilhe e reutilize**. A ferramenta será independente de nichos adjacentes; não haverá um conjunto de gravadores diferentes no MVP.
@@ -48,7 +48,7 @@ Consulta ao GitHub em 26/12/2026; estrelas são indicadores de adoção, não qu
 
 Arquivos inspecionados: Contrast [recording.tsx](https://github.com/contrastio/recorder/blob/main/src/contexts/recording.tsx), [screenshare.tsx](https://github.com/contrastio/recorder/blob/main/src/contexts/screenshare.tsx), [audioMixer.ts](https://github.com/contrastio/recorder/blob/main/src/services/audioMixer.ts), [composer.ts](https://github.com/contrastio/recorder/blob/main/src/services/composer.ts) e [countdown.tsx](https://github.com/contrastio/recorder/blob/main/src/contexts/countdown.tsx); ScreenREC [useRecording.ts](https://github.com/heysagnik/screenREC/blob/master/apps/web/src/hooks/useRecording.ts), [useMediaStreams.ts](https://github.com/heysagnik/screenREC/blob/master/apps/web/src/hooks/useMediaStreams.ts), [useVideoStorage.ts](https://github.com/heysagnik/screenREC/blob/master/apps/web/src/hooks/useVideoStorage.ts).
 
-Limitações observadas: Contrast usa VP9 fixo, acumula chunks em memória e baixa diretamente ao finalizar; a composição requer APIs específicas. ScreenREC tem serviços e dependências de conversão que exigem avaliação isolada. Nenhuma base foi executada, auditada integralmente ou importada.
+Limitações observadas: Contrast usa VP9 fixo, acumula chunks em memória e baixa diretamente ao finalizar; a composição requer APIs específicas. ScreenREC tem serviços e dependências de conversão que exigem avaliação isolada. PoC posterior executou ambos os núcleos em Chromium headless com fontes sintéticas, além de smoke tests de UI. Resultado recomenda ScreenREC como núcleo funcional seletivo sob React/Vite próprio, não clonar Next.js/Express. A execução, limitações e evidências estão em [RECORDER-POC.md](poc/RECORDER-POC.md). Nenhuma base foi importada para o produto; auditoria integral ainda pendente.
 
 ## MVP — requisitos funcionais
 | ID | Requisito |

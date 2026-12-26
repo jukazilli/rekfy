@@ -1,0 +1,247 @@
+{
+  "browser": {
+    "env": {
+      "ua": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/158.0.8127.0 Safari/537.36",
+      "trackProcessor": "function",
+      "trackGenerator": "function",
+      "docPiP": "object",
+      "getDisplayMedia": "function",
+      "codecs": [
+        [
+          "video/webm;codecs=vp9,opus",
+          true
+        ],
+        [
+          "video/webm;codecs=vp8,opus",
+          true
+        ],
+        [
+          "video/mp4",
+          true
+        ]
+      ]
+    },
+    "tests": [
+      {
+        "name": "Contrast screen+two audio sources",
+        "status": "PASS",
+        "bytes": 115811,
+        "pausedResumed": true,
+        "residual": {
+          "sourceTracks": [
+            {
+              "kind": "audio",
+              "state": "live"
+            },
+            {
+              "kind": "video",
+              "state": "live"
+            }
+          ],
+          "mic": [
+            "live"
+          ]
+        }
+      },
+      {
+        "name": "Contrast screen+camera+two audio sources",
+        "status": "PASS",
+        "bytes": 151190,
+        "pausedResumed": true,
+        "residual": {
+          "sourceTracks": [
+            {
+              "kind": "audio",
+              "state": "live"
+            },
+            {
+              "kind": "video",
+              "state": "live"
+            }
+          ],
+          "camera": [
+            "live"
+          ],
+          "mic": [
+            "live"
+          ]
+        }
+      },
+      {
+        "name": "ScreenREC screen+two audio sources",
+        "status": "PASS",
+        "mime": "video/webm;codecs=vp9,opus",
+        "bytes": 161310,
+        "width": 960,
+        "height": 540,
+        "pausedResumed": true,
+        "residual": {
+          "screen": [
+            {
+              "kind": "audio",
+              "state": "live"
+            },
+            {
+              "kind": "video",
+              "state": "ended"
+            }
+          ],
+          "mic": [
+            "live"
+          ]
+        }
+      },
+      {
+        "name": "ScreenREC screen+camera+two audio sources",
+        "status": "PASS",
+        "mime": "video/webm;codecs=vp9,opus",
+        "bytes": 157853,
+        "width": 960,
+        "height": 540,
+        "pausedResumed": true,
+        "residual": {
+          "screen": [
+            {
+              "kind": "audio",
+              "state": "live"
+            },
+            {
+              "kind": "video",
+              "state": "live"
+            }
+          ],
+          "mic": [
+            "live"
+          ]
+        }
+      },
+      {
+        "name": "ScreenREC empty stream",
+        "status": "PASS",
+        "rejected": true,
+        "code": "STREAM_INACTIVE"
+      },
+      {
+        "name": "ScreenREC permission denial simulated via browser API override",
+        "status": "PASS",
+        "error": {
+          "type": "screen",
+          "message": "test denial"
+        },
+        "sharing": false
+      }
+    ],
+    "errors": []
+  },
+  "long": [
+    {
+      "app": "contrast",
+      "status": "PASS",
+      "elapsedMs": 60087,
+      "bytes": 2168100,
+      "memoryStart": 10000000,
+      "memoryEnd": 10000000,
+      "errors": [],
+      "limitation": "JS heap only; concurrent processes; synthetic streams"
+    },
+    {
+      "app": "screenrec",
+      "status": "PASS",
+      "elapsedMs": 60425,
+      "bytes": 3136774,
+      "memoryStart": 10000000,
+      "memoryEnd": 10000000,
+      "errors": [],
+      "limitation": "JS heap only; concurrent processes; synthetic streams"
+    }
+  ],
+  "ui": {
+    "contrast": {
+      "name": "Contrast full UI",
+      "title": "Recorder",
+      "text": "Start sharing your screen to see it here\nShare screen\nScreen only\nScreen and camera\nCamera only\nStar on GitHub\nFake Default Audio Input\n​\nfake_device_0\n​",
+      "buttons": 5,
+      "errors": []
+    },
+    "screenrec": {
+      "name": "ScreenREC full UI synthetic screen",
+      "status": "PASS",
+      "countdownMs": 3927,
+      "width": 960,
+      "height": 540,
+      "bytes": 87221,
+      "type": "video/webm;codecs=vp9",
+      "sourceTracks": [
+        "ended"
+      ],
+      "errors": [
+        "Failed to load resource: net::ERR_FAILED",
+        "Failed to load resource: the server responded with a status of 404 (Not Found)",
+        "Failed to load resource: net::ERR_FAILED",
+        "Failed to load resource: the server responded with a status of 404 (Not Found)"
+      ]
+    }
+  },
+  "screenrec_audit_partial": {
+    "vulnerabilities": {
+      "info": 0,
+      "low": 6,
+      "moderate": 34,
+      "high": 28,
+      "critical": 5
+    },
+    "dependencies": 137,
+    "devDependencies": 0,
+    "optionalDependencies": 59,
+    "totalDependencies": 196
+  },
+  "sourceSnapshots": [
+    {
+      "repo": "contrastio/recorder",
+      "sha": "4cb8e882618cfe65d3aea5e9717982ca3ae16e69",
+      "filesVerified": 106,
+      "omitted": 2
+    },
+    {
+      "repo": "heysagnik/screenREC",
+      "sha": "f811128318f76f790695444880d1420d3b0aba69",
+      "filesVerified": 89,
+      "omitted": 4
+    }
+  ],
+  "limits": [
+    "synthetic media only",
+    "headless Chromium",
+    "no Google OAuth or Drive test",
+    "no total RAM measurement",
+    "no 10/30 minute test",
+    "audit incomplete"
+  ],
+  "ffprobe": {
+    "contrastScreen": {
+      "duration": 2.981738,
+      "bytes": 115811
+    },
+    "contrastPip": {
+      "duration": 2.963251,
+      "bytes": 151190
+    },
+    "screenrecScreen": {
+      "duration": null,
+      "bytes": 161310
+    },
+    "screenrecPip": {
+      "duration": null,
+      "bytes": 157853
+    },
+    "contrast60s": {
+      "duration": 59.976117,
+      "bytes": 2168100
+    },
+    "screenrec60s": {
+      "duration": null,
+      "lastVideoPts": 60.182,
+      "bytes": 3136774
+    }
+  }
+}

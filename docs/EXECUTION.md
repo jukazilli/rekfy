@@ -3,8 +3,9 @@
 ## Gate 0 — Documentação (concluída quando publicada no Git)
 Discovery v1.1 consolidado, decisões de infraestrutura/custódia aprovadas e detalhes de trilhas/UX registrados. **Não autoriza execução.** Sem código importado, sem infra, sem deploy.
 
-## Gate 1 — PoC técnica (início somente após autorização)
-1. Clonar Contrast e ScreenREC em workspaces/branches experimentais isolados, registrar URL, SHA, licença, versão de runtime e lockfile. Verificar dependências e avisos; rodar build/testes.
+## Gate 1 — PoC técnica (autorizada e executada parcialmente)
+**Resultado 26/12/2026:** [relatório e evidências](poc/RECORDER-POC.md). A comparação do motor passou nos cenários sintéticos de 3 s e 60 s, mixagem, webcam e pausa/retomada. Captura real, 10/30 min, recuperação, compatibilidade e integração OAuth/Drive/player ainda pendentes. Não considerar o gate integralmente concluído. Proposta de arquitetura: núcleo ScreenREC seletivo + Vite próprio; revisão pelo responsável antes de importar para o produto.
+1. Recuperar Contrast e ScreenREC em workspaces isolados, registrar URL, SHA, licença, versão de runtime e lockfile. Snapshots recuperados por API após falha TLS de clone; arquivos obtidos conferidos pelo hash, assets não essenciais omitidos. Build/testes realizados com adaptações locais documentadas. Auditoria de dependências ainda não concluída.
 2. Exercitar ambos com a mesma matriz de testes e registrar evidências, navegador/OS, formato, duração, memória, tamanho e erro observado. Escolher base somente após comparação objetiva. Testes manuais com dados fictícios, nunca telas de clientes.
 3. Validar Drive separadamente (conta pessoal e Workspace de teste autorizadas, sem credenciais no Git ou criação de recursos de produção): OAuth temporário, pasta raiz/trilha, upload direto retomável, publicação por arquivo e player com fallback. O teste prévio informado pelo responsável confirma viabilidade inicial, não substitui teste integrado. Se não houver condições de testar OAuth/playback, registrar bloqueio, não simular sucesso.
 4. Atualizar ADRs e submeter a escolha e limitações ao responsável.
@@ -24,7 +25,7 @@ Discovery v1.1 consolidado, decisões de infraestrutura/custódia aprovadas e de
 | Publicação | Link de trilha contém apenas vídeos publicados; nenhum compartilhamento involuntário de pasta; bloqueio parcial tratado; novas inclusões privadas até confirmação. |
 | Player | Lista lateral e player grande no desktop; lista abaixo no mobile; seleção de vídeo e navegação por teclado; não prometer detecção de progresso/autoplay sem API do embed. |
 
-## Gate 2 — Protótipo navegável e validação de UX
+## Gate 2 — Protótipo navegável e validação de UX (aguardando aprovação da recomendação PoC)
 Landing editorial, configuração, countdown, gravação, revisão, biblioteca, trilhas do criador, playlists pessoais, compartilhamento e player de vídeo/trilha. Seguir [especificação de UX](UX-FLOWS.md) e apresentar protótipo clicável com estados felizes/tristes, desktop e mobile. Estados de permissão, vazio, erro e confirmação de exclusão. Apresentar ao responsável e aguardar aprovação.
 
 ## Gate 3 — Implementação incremental

@@ -4,7 +4,7 @@ Data base: 26/12/2026. Infraestrutura e custódia aprovadas em 26/12/2026; detal
 
 | ADR | Decisão | Gate |
 |---|---|---|
-| [001](0001-reuso-open-source.md) | Reutilização de código e licenças | PoC e auditoria |
+| [001](0001-reuso-open-source.md) | Reutilização seletiva: recomendação ScreenREC + Vite próprio | [PoC parcial](../poc/RECORDER-POC.md); aprovação e auditoria pendentes |
 | [002](0002-captura-web-local.md) | Captura web local e estados | Testes reais |
 | [003](0003-arquitetura-infra.md) | Arquitetura Cloudflare e Neon | Validar recursos/SSO |
 | [004](0004-google-drive.md) | Drive como armazenamento do proprietário | OAuth, upload e playback |
