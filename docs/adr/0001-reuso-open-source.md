@@ -1,5 +1,5 @@
 # ADR 001 — Reutilizar código aberto seletivamente
-Status: Reavaliado após PoC; recomendação pendente de aprovação | 26/12/2026
+Status: Aprovado pelo responsável em 26/12/2026 | Extração seletiva na Etapa 1
 
 ## Contexto
 Evitar reinventar a captura/composição de mídia, reduzindo esforço sem herdar serviços desnecessários.

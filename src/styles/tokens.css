@@ -1,0 +1,61 @@
+:root {
+  --rk-bg: #f6f7f9;
+  --rk-white: #ffffff;
+  --rk-ink: #172333;
+  --rk-muted: #5a6779;
+  --rk-line: #dce2ea;
+  --rk-soft: #eef1f5;
+  --rk-accent: #d9433d;
+  --rk-accent-soft: #fff2f1;
+  --rk-accent-ink: #a82c26;
+  --rk-red: #f04d45;
+  --rk-teal: #087968;
+  --rk-teal-soft: #e6f4f0;
+  --rk-navy: #182638;
+  --rk-warn-bg: #fff4e5;
+  --rk-warn-border: #f0d0a0;
+  --rk-warn-ink: #7d4a0f;
+  --rk-radius: 13px;
+  --rk-radius-sm: 9px;
+  --rk-font: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--rk-bg);
+  color: var(--rk-ink);
+  font-family: var(--rk-font);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 3px solid #2f6fde;
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}

@@ -1,0 +1,20 @@
+# Dependencies and build output
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Local environment & secrets (never commit OAuth IDs or DB URLs)
+.env
+.env.local
+.env.*.local
+
+# Recorded media binaries (never commit recordings)
+*.webm
+*.mp4
+*.mkv
+
+# Wrangler / local tool state
+.wrangler/
+.DS_Store
+Thumbs.db
