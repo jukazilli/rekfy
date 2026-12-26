@@ -1,12 +1,12 @@
 # Plano de execução — aguardando autorização
 
 ## Gate 0 — Documentação (concluída quando publicada no Git)
-Discovery consolidado, ADRs propostas e plano. **Não autoriza execução.** Sem código importado, sem infra, sem deploy.
+Discovery v1.1 consolidado, decisões de infraestrutura/custódia aprovadas e detalhes de trilhas/UX registrados. **Não autoriza execução.** Sem código importado, sem infra, sem deploy.
 
 ## Gate 1 — PoC técnica (início somente após autorização)
 1. Clonar Contrast e ScreenREC em workspaces/branches experimentais isolados, registrar URL, SHA, licença, versão de runtime e lockfile. Verificar dependências e avisos; rodar build/testes.
 2. Exercitar ambos com a mesma matriz de testes e registrar evidências, navegador/OS, formato, duração, memória, tamanho e erro observado. Escolher base somente após comparação objetiva. Testes manuais com dados fictícios, nunca telas de clientes.
-3. Validar viabilidade de Drive separadamente (conta de teste autorizada, sem credenciais no Git ou criação de recursos de produção). Se não houver condições de testar OAuth/playback, registrar bloqueio, não simular sucesso.
+3. Validar Drive separadamente (conta pessoal e Workspace de teste autorizadas, sem credenciais no Git ou criação de recursos de produção): OAuth temporário, pasta raiz/trilha, upload direto retomável, publicação por arquivo e player com fallback. O teste prévio informado pelo responsável confirma viabilidade inicial, não substitui teste integrado. Se não houver condições de testar OAuth/playback, registrar bloqueio, não simular sucesso.
 4. Atualizar ADRs e submeter a escolha e limitações ao responsável.
 
 | Teste | Critério mínimo |
@@ -20,14 +20,17 @@ Discovery consolidado, ADRs propostas e plano. **Não autoriza execução.** Sem
 | Resiliência | Falha de codec, ausência de dispositivo, refresh/fechamento, quota; aviso e recuperação quando tecnicamente possível. |
 | Drive | Retomar upload, falha de rede/quota/consentimento, não perder cópia local. |
 | Link | Playback em visitante sem conta quando autorizado, restrição corporativa, revogação, arquivo apagado e fallback claro. |
+| Trilhas | Criar/renomear pasta, mover arquivo, ordenar sem renomear, retry sem duplicação, reconciliar mudança manual, arquivar sem apagar vídeos. |
+| Publicação | Link de trilha contém apenas vídeos publicados; nenhum compartilhamento involuntário de pasta; bloqueio parcial tratado; novas inclusões privadas até confirmação. |
+| Player | Lista lateral e player grande no desktop; lista abaixo no mobile; seleção de vídeo e navegação por teclado; não prometer detecção de progresso/autoplay sem API do embed. |
 
 ## Gate 2 — Protótipo navegável e validação de UX
-Landing editorial, configuração, countdown, gravação, revisão, biblioteca, playlists, compartilhamento e player. Estados de permissão, vazio, erro e confirmação de exclusão. Apresentar ao responsável e aguardar aprovação.
+Landing editorial, configuração, countdown, gravação, revisão, biblioteca, trilhas do criador, playlists pessoais, compartilhamento e player de vídeo/trilha. Seguir [especificação de UX](UX-FLOWS.md) e apresentar protótipo clicável com estados felizes/tristes, desktop e mobile. Estados de permissão, vazio, erro e confirmação de exclusão. Apresentar ao responsável e aguardar aprovação.
 
 ## Gate 3 — Implementação incremental
 - Importar módulos selecionados com licença e manifesto de origem (THIRD_PARTY_NOTICES.md); UI própria; monitorar memória/codec.
-- Testar CRUD e autorização: sessão, vídeo, playlists, aliases e compartilhamentos. Integração com SSO Satortenet sem duplicar contas. Confirmar infra e custos antes de provisionar.
-- Google Drive e player somente com condições validadas; segredos fora do Git, tratamento de token, retry, estados, revogação.
+- Testar CRUD, sincronização e autorização: sessão, vídeo, trilhas/pastas, playlists, aliases e compartilhamentos. Integração com SSO Satortenet sem duplicar contas. Identificar o banco Rekfy existente antes de provisionar ou migrar; Cloudflare Worker e domínio só após autorização. Configurar CI, preview e segredos separados antes da produção.
+- Google Drive: upload direto navegador→Google; nenhum binário nos servidores da Rekfy, nem proxy ou transcode. Player somente com condições validadas; segredos fora do Git, tratamento de token, retry, estados, revogação.
 - Publicação de preview, teste de regressão, teste manual do responsável, domínio de produção e rollback documentado.
 
 ## Gate 4 — Comercial

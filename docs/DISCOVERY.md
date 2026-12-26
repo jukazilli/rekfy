@@ -1,11 +1,39 @@
-# Rekfy — Discovery consolidado v1.0
+# Rekfy — Discovery consolidado v1.1
 
-Data: 26/12/2026 | Estado: discovery estático, hipóteses a validar
+Data: 26/12/2026 | Estado: infraestrutura e modelo de custódia aprovados pelo responsável; trilhas e UX incorporadas; PoC e protótipo pendentes
 
 ## Problema e proposta
 Profissionais de suporte, implantação e TI precisam demonstrar procedimentos, reproduzir erros e orientar clientes rapidamente, sem reuniões ou longas mensagens. A Rekfy propõe: **grave, revise, compartilhe e reutilize**. A ferramenta será independente de nichos adjacentes; não haverá um conjunto de gravadores diferentes no MVP.
 
-Público: analistas de suporte, consultores de ERP, implantação/onboarding, equipes de QA e TI. O remetente envia uma orientação assíncrona; o destinatário abre o link sem precisar de conta, quando o compartilhamento estiver permitido. Com conta Satortenet, poderá guardar referências em playlists e atribuir seus próprios nomes sem alterar o vídeo de origem.
+Público: analistas de suporte, consultores de ERP, implantação/onboarding, equipes de QA e TI. O remetente envia uma orientação assíncrona, vídeo isolado ou trilha ordenada; o destinatário abre o link sem precisar de conta quando o compartilhamento estiver permitido. Com conta Satortenet, poderá guardar referências em playlists e atribuir seus próprios nomes sem alterar o vídeo de origem.
+
+## Infraestrutura e custódia (rodada aprovada)
+- GitHub: repositório jukazilli/rekfy, fonte versionada; CI e preview antes de merge em main.
+- Cloudflare: Workers + Static Assets, API e Custom Domain rekfy.satortenet.com, TLS, secrets e cache de assets públicos. Zona existente; DNS do subdomínio ainda não encontrado na consulta de 26/12/2026. Nenhum recurso alterado.
+- Neon: PostgreSQL para identidade referenciada, vínculos de Drive, trilhas, vídeos, links e playlists; driver serverless no backend, ambiente isolado. Projeto satortenet (São Paulo) encontrado; banco Rekfy já criado segundo o responsável, mas não localizado entre os recursos retornados na conexão consultada. Confirmar organização/projeto/branch/database antes de qualquer migração; não duplicar.
+- Satortenet Auth: login único central; validar contrato em andamento, sem criar identidade paralela.
+- Google Drive: único destino de arquivos; navegador envia diretamente, via OAuth drive.file, sem proxy, upload, transcoding ou persistência de mídia nos servidores Rekfy. Preferir Google Identity Services (tokens temporários em memória; nenhum refresh token no backend). Drive controla conteúdo e acesso. Conta pessoal e empresarial: teste prévio positivo informado pelo responsável; políticas de administradores variam. PoC da Rekfy ainda precisa validar upload, compartilhamento e reprodução integrada.
+- Cloudflare/Neon Free podem permitir custo incremental inicial zero dentro das franquias; não é garantia, depende dos planos, uso compartilhado/compute e crescimento. Não contratar R2/Stream/S3, servidor de mídia ou conversão no MVP. Ver ADRs 003, 004, 009 e 010.
+
+## Trilhas do criador e estrutura de pastas
+Uma **trilha** é um conjunto ordenado de vídeos próprios, destinado ao treinamento; cada trilha corresponde a uma subpasta física criada pela interface Rekfy. Uma **playlist pessoal** guarda referências recebidas e não cria pastas nem arquivos de terceiros no Drive. O usuário pode ter ambas as experiências com a mesma conta.
+
+```text
+Meu Drive/
+└── Rekfy/
+    ├── Implantação ERP/
+    │   ├── Acesso inicial.webm
+    │   └── Configuração fiscal.mp4
+    ├── Treinamento financeiro/
+    │   └── Contas a pagar.webm
+    └── Sem trilha/
+        └── Como abrir um chamado.webm
+```
+
+A pasta de raiz e a subpasta reservada Sem trilha são criadas sob demanda; o criador cria/renomeia/move trilhas e vídeos pela Rekfy; vincular pastas por ID estável e conta Google, usar appProperties para identificadores de operação. Ordem pedagógica é metadado Neon, não ordenação alfabética do Drive. Um vídeo tem uma pasta física; referências a múltiplas coleções não duplicam arquivo. Renomear/mover pela Rekfy exige autorização Google vigente e confirmação de sucesso; reconciliação sob demanda de mudanças externas, não monitoramento constante. Criar trilha privada; ao compartilhar, aplicar permissão por vídeo (qualquer pessoa com link, leitor, sem descoberta, se autorizado), nunca tornar pública automaticamente a pasta raiz. Novos vídeos ficam privados até publicação explícita. Trilha publicada possui link estável e lista do conjunto publicado; acesso real é sempre Drive. Remover trilha não apaga arquivos silenciosamente: oferecer arquivar ou mover vídeos para Sem trilha; exclusão física separada, explícita e confirmada. Detalhes na ADR 011.
+
+## Experiências
+Criador: gravação sem cadastro → revisão → baixar ou salvar em trilha → biblioteca com Meus vídeos/Minhas trilhas → ordenar, publicar e gerenciar. Espectador: abrir link único ou trilha → player amplo à esquerda, lista ordenada à direita, sem login obrigatório; layout responsivo, foco no treinamento, opção de salvar após entrar. Referência de padrão funcional: página de reprodução de playlist do YouTube (sem copiar marca/interface), gerenciador de arquivos Google Drive, fluxos de gravação Contrast e ScreenREC, compartilhamento assíncrono Loom/Cap. UI própria Poppins, sem anúncios no player. Ver [UX-FLOWS.md](UX-FLOWS.md).
 
 ## Bases open source
 Consulta ao GitHub em 26/12/2026; estrelas são indicadores de adoção, não qualidade ou viabilidade comercial.
@@ -32,8 +60,12 @@ Limitações observadas: Contrast usa VP9 fixo, acumula chunks em memória e bai
 | RF05 | Upload retomável ao Drive do proprietário, progresso, cancelar/tentar novamente e preservar cópia local até sucesso confirmado. |
 | RF06 | Gerar link curto, visualizar vídeo via página Rekfy quando viável, permitir revogar link e tratar arquivo indisponível. |
 | RF07 | Meus vídeos: listar, consultar, renomear, gerenciar compartilhamento e excluir referência; excluir arquivo do Drive só mediante ação distinta e confirmação. |
-| RF08 | Playlists: criar, listar, renomear, excluir, incluir/remover/reordenar referências; título pessoal não altera original. |
+| RF08 | Playlists pessoais: criar, listar, renomear, excluir, incluir/remover/reordenar referências; título pessoal não altera original. |
 | RF09 | Landing e blog de suporte/TI com conteúdo útil, CTA para ferramenta e espaços de anúncios somente onde apropriado. |
+| RF10 | Trilhas do criador: criar/consultar/renomear/arquivar, criar pasta vinculada, mover vídeo para outra trilha, ordenar e compartilhar conjuntos de vídeos. |
+| RF11 | Publicar/despublicar trilha e vídeo; compartilhar por link com permissão de leitor explícita, tratar publicação parcial e restrição empresarial. |
+| RF12 | Visualizador de trilha: player principal, lista lateral ordenada, seleção e navegação entre aulas; no celular lista abaixo; salvar referência sem alterar origem. |
+| RF13 | Reconciliar pasta/arquivo renomeado, movido, excluído ou sem acesso, sem duplicar ou sobrescrever dados; reabrir no Drive quando embed não funcionar. |
 
 ## RNF e restrições
 - HTTPS, permissões explícitas de câmera/microfone/tela; liberar tracks, URLs temporárias e AudioContext no final.
@@ -41,7 +73,7 @@ Limitações observadas: Contrast usa VP9 fixo, acumula chunks em memória e bai
 - Captura local sem envio silencioso, política de dados clara, mínimo acesso OAuth, segredos fora do cliente, autorização por dono e links aleatórios não enumeráveis.
 - Recuperação local por chunks, controle de quota/memória, detecção de MIME suportado, legibilidade de textos em ERP e sincronização A/V.
 - UX própria, Poppins, acessibilidade, estados de erro e retorno; páginas públicas indexáveis, player/biblioteca não indexados.
-- Cloudflare + Neon + conta central Satortenet como proposta, sem provisionamento antecipado e sem armazenar binários no banco.
+- Cloudflare + Neon + conta central Satortenet como stack aprovada, sem provisionamento antecipado e sem mídia em servidores/DB. Separar acesso Rekfy de permissão Drive. Não reter thumbnails de conteúdo no backend. Links não indexáveis, tokens de alta entropia e URLs Google validadas.
 - Não prometer gravação ilimitada, todos os navegadores, reprodução anônima do Drive ou aprovação AdSense antes de validar.
 
 ## Aquisição e monetização
