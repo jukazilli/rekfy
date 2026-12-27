@@ -1,0 +1,15 @@
+User-agent: *
+Allow: /
+Allow: /privacidade
+Allow: /termos
+Disallow: /api/
+Disallow: /v/
+Disallow: /t/
+Disallow: /inicio
+Disallow: /gravar
+Disallow: /videos
+Disallow: /trilhas
+Disallow: /biblioteca
+Disallow: /configuracoes
+
+Sitemap: https://rekfy.satortenet.com/sitemap.xml

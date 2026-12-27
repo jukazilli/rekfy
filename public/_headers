@@ -7,3 +7,39 @@
   Cross-Origin-Opener-Policy: same-origin-allow-popups
   Permissions-Policy: camera=(self), microphone=(self), display-capture=(self), geolocation=()
   Content-Security-Policy: default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; connect-src 'self' https://www.googleapis.com https://accounts.google.com https://*.googleusercontent.com; frame-src https://drive.google.com https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'
+
+/inicio
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store
+
+/gravar
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store
+
+/videos
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store
+
+/trilhas
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store
+
+/trilhas/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store
+
+/biblioteca
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store
+
+/configuracoes
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store
+
+/v/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store
+
+/t/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store

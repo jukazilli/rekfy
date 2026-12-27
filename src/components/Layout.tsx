@@ -68,7 +68,14 @@ export function PublicLayout({ auth, onNavigate, children }: PublicLayoutProps) 
       </header>
       <main className="rk-public-main">{children}</main>
       <footer className="rk-footer">
-        Rekfy · Ecossistema Satortenet · Seus vídeos permanecem no seu Google Drive.
+        Rekfy · Ecossistema Satortenet · Seus vídeos permanecem no seu Google Drive. ·{' '}
+        <a href="/privacidade" style={{ color: 'inherit' }}>
+          Política de Privacidade
+        </a>{' '}
+        ·{' '}
+        <a href="/termos" style={{ color: 'inherit' }}>
+          Termos de Uso
+        </a>
       </footer>
     </div>
   );

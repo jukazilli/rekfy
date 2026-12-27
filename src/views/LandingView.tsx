@@ -37,7 +37,8 @@ export function LandingView({ onNavigate }: LandingViewProps) {
             </button>
           </div>
           <p className="rk-hero-note">
-            Sem instalação · Gravação e download local sem precisar criar conta
+            Sem instalação · Gravação e download local sem precisar criar conta · Acesso ao Google
+            Drive limitado apenas aos arquivos criados pela Rekfy (<code>drive.file</code>).
           </p>
         </div>
 

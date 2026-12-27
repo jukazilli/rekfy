@@ -80,6 +80,18 @@ Antes de executar os testes do Google Drive:
 - **Hardening de segurança (ver [ADR 006](../adr/0006-links-e-privacidade.md)):**
   - Migration `003_security_hardening.sql` aplicada (`8/8 PASS` em `pnpm db:verify-rls` com rollback total).
   - Tokens de compartilhamento de **256 bits** (apenas digest SHA-256 no banco), `Referrer-Policy: no-referrer`, HSTS, CSRF estrito (`403` sem `Origin`/`Sec-Fetch-Site`), rate limit em `/api/v1/public/*` (`429`), validação estrita de pertencimento de `connectionId`/`trailId`/`videoIds`, trigger de limpeza ao mover vídeo e `pagehide` limpando token GIS em memória.
-  - Deploy staging atualizado: **`https://rekfy-staging.smkahrun01.workers.dev`** (versão **`70e0793e-881e-4935-8df6-e93d11efdf26`**).
-  - Verificações locais: `pnpm audit --prod` (`0`), `pnpm typecheck` (`0`), `pnpm lint` (`0`), `pnpm test` (**4 arquivos / 24 testes PASS**), `pnpm build` (`0`).
-  - Smoke test ao vivo: `health` `200` (`no-referrer`, `HSTS`), `CSRF headerless POST logout` `403`, `/` `200` (`no-referrer`, `nosniff`), `/v/*` `200` (`no-referrer`, `noindex`, `private, no-store`), token inexistente `404`.
+## 6. Produção publicada em `https://rekfy.satortenet.com` (26/12/2026)
+
+- **Worker Produção:** `satortenet-rekfy` (Custom Domain **`https://rekfy.satortenet.com`**, `workers_dev: false`, versão **`890d21e6-c56b-4ef1-b66e-9564aa19efe3`**).
+- **Staging sincronizado:** `https://rekfy-staging.smkahrun01.workers.dev` (versão **`743a5c1b-9fc2-45f2-80a6-1f65a6ec08f5`**).
+- **Ativos de verificação OAuth Google:** `/privacidade` (com declaração *Limited Use* + `drive.file`), `/termos`, `/rekfy-logo-120.png` (`120×120` PNG), `/favicon.svg`, `/robots.txt` e `/sitemap.xml`.
+- **Smoke test produção ao vivo:**
+  - `GET /` → `200` (`Referrer-Policy: no-referrer`, `HSTS`)
+  - `GET /privacidade` → `200` (`drive.file` + `Limited Use` presentes)
+  - `GET /termos` → `200`
+  - `GET /rekfy-logo-120.png` → `200` (`image/png`, `3492 bytes`)
+  - `GET /robots.txt` e `/sitemap.xml` → `200`
+  - `GET /api/v1/health` → `200` (`ok: true`, `env: "production"`, `db: "connected"`, `rekfyAppRole: true`, `ssoBound: true`)
+  - `GET /api/v1/auth/login?returnTo=/inicio` → `302` para `https://account.satortenet.com/entrar?client_id=rekfy&redirect_uri=https%3A%2F%2Frekfy.satortenet.com%2F...`
+  - `GET /v/nonexistent-check` → `200` (`no-referrer`, `noindex, nofollow`, `private, no-store`)
+- **Única etapa restante do responsável:** concluir Branding, publicar o app OAuth e enviar verificação de marca gratuita no Google Cloud Console (projeto `satortenet`).
