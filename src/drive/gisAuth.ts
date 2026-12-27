@@ -48,6 +48,19 @@ export interface MemoryAuthState {
 
 let inMemoryAuth: MemoryAuthState | null = null;
 let scriptPromise: Promise<void> | null = null;
+let unloadListenerRegistered = false;
+
+export function clearMemoryAuth(): void {
+  inMemoryAuth = null;
+}
+
+function ensureUnloadCleanup(): void {
+  if (unloadListenerRegistered || typeof window === 'undefined') return;
+  unloadListenerRegistered = true;
+  window.addEventListener('pagehide', () => {
+    clearMemoryAuth();
+  });
+}
 
 export function getConfiguredGoogleClientId(): string {
   const raw = import.meta.env.VITE_GOOGLE_CLIENT_ID;
@@ -55,6 +68,7 @@ export function getConfiguredGoogleClientId(): string {
 }
 
 export function getActiveAccessToken(nowMs = Date.now()): string | null {
+  ensureUnloadCleanup();
   if (!inMemoryAuth) return null;
   if (inMemoryAuth.expiresAtMs - 30_000 <= nowMs) {
     inMemoryAuth = null;
@@ -65,10 +79,6 @@ export function getActiveAccessToken(nowMs = Date.now()): string | null {
 
 export function getAuthExpiryMs(): number | null {
   return inMemoryAuth ? inMemoryAuth.expiresAtMs : null;
-}
-
-export function clearMemoryAuth(): void {
-  inMemoryAuth = null;
 }
 
 export function loadGisScript(): Promise<void> {

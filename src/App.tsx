@@ -13,9 +13,10 @@ import {
   ensureRootFolder,
   ensureUnassignedFolder,
   getActiveAccessToken,
-  getGoogleAccountRef,
+  getGoogleDriveAbout,
   requestDriveAccessToken,
   type DriveFolder,
+  type DriveStorageQuota,
 } from './drive';
 import { PublicLayout, WorkspaceLayout } from './components/Layout';
 import { LandingView } from './views/LandingView';
@@ -41,7 +42,9 @@ export function App() {
   const [playlists, setPlaylists] = useState<LibraryPlaylist[]>([]);
 
   const [driveConnected, setDriveConnected] = useState(false);
+  const [driveAccountRef, setDriveAccountRef] = useState<string | null>(null);
   const [driveEmail, setDriveEmail] = useState<string | null>(null);
+  const [driveQuota, setDriveQuota] = useState<DriveStorageQuota | null>(null);
   const [driveRoot, setDriveRoot] = useState<DriveFolder | null>(null);
   const [driveUnassigned, setDriveUnassigned] = useState<DriveFolder | null>(null);
   const [recorderTrailId, setRecorderTrailId] = useState<string | null>(null);
@@ -107,29 +110,48 @@ export function App() {
     };
   }, [loadWorkspaceData]);
 
+  const refreshDriveQuota = useCallback(async () => {
+    const token = getActiveAccessToken();
+    if (!token) return;
+    try {
+      const about = await getGoogleDriveAbout(token);
+      setDriveQuota(about.quota);
+      setDriveEmail(about.email);
+    } catch {
+      // Keep last known quota without blocking the UI.
+    }
+  }, []);
+
   const handleConnectDrive = useCallback(async (): Promise<boolean> => {
     setGlobalNotice(null);
     const res = await requestDriveAccessToken({ prompt: 'consent' });
     if (!res.ok) {
       setDriveConnected(false);
+      setDriveQuota(null);
       setGlobalNotice(res.message);
       return false;
     }
     const token = getActiveAccessToken();
     if (!token) return false;
     try {
-      const [acct, root] = await Promise.all([
-        getGoogleAccountRef(token),
-        ensureRootFolder(token),
-      ]);
+      const about = await getGoogleDriveAbout(token);
+      // Guard against Google account switch: reset cached folder refs before reloading.
+      if (driveAccountRef && driveAccountRef !== about.accountRef) {
+        setDriveRoot(null);
+        setDriveUnassigned(null);
+        setConnection(null);
+      }
+      const root = await ensureRootFolder(token);
       const unassigned = await ensureUnassignedFolder(token, root.id);
-      setDriveEmail(acct.email);
+      setDriveAccountRef(about.accountRef);
+      setDriveEmail(about.email);
+      setDriveQuota(about.quota);
       setDriveRoot(root);
       setDriveUnassigned(unassigned);
       setDriveConnected(true);
       if (auth.authenticated) {
         const { connection: saved } = await rekfyApi.upsertConnection({
-          googleAccountRef: acct.accountRef,
+          googleAccountRef: about.accountRef,
           rootFolderId: root.id,
           unassignedFolderId: unassigned.id,
         });
@@ -140,17 +162,20 @@ export function App() {
     } catch (err) {
       clearMemoryAuth();
       setDriveConnected(false);
+      setDriveQuota(null);
       setGlobalNotice(
         err instanceof Error ? err.message : 'Erro ao vincular pastas no Google Drive.',
       );
       return false;
     }
-  }, [auth.authenticated, loadWorkspaceData]);
+  }, [auth.authenticated, driveAccountRef, loadWorkspaceData]);
 
   const handleDisconnectDrive = useCallback(async () => {
     await disconnectDriveAuth();
     setDriveConnected(false);
+    setDriveAccountRef(null);
     setDriveEmail(null);
+    setDriveQuota(null);
     setDriveRoot(null);
     setDriveUnassigned(null);
   }, []);
@@ -212,10 +237,12 @@ export function App() {
         connection={connection}
         trails={trails}
         driveConnected={driveConnected}
+        driveQuota={driveQuota}
         driveRoot={driveRoot}
         driveUnassigned={driveUnassigned}
         initialTrailId={recorderTrailId}
         onConnectDrive={handleConnectDrive}
+        onRefreshQuota={refreshDriveQuota}
         onDataChanged={loadWorkspaceData}
         onNavigate={navigate}
       />
@@ -275,9 +302,11 @@ export function App() {
         connection={connection}
         driveConnected={driveConnected}
         driveEmail={driveEmail}
+        driveQuota={driveQuota}
         driveRoot={driveRoot}
         backendBadge={backendBadge}
         onConnectDrive={handleConnectDrive}
+        onRefreshQuota={refreshDriveQuota}
         onDisconnectDrive={handleDisconnectDrive}
         onLogout={handleLogout}
       />

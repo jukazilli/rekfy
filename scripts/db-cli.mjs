@@ -287,6 +287,27 @@ async function runVerifyRls(client) {
       trailPub.rows.length === 1 && trailPub.rows[0].video_id === videoAPub,
       `rows=${trailPub.rows.length}`,
     );
+
+    // 7. Moving a published video out of a trail immediately removes it from old trail share.
+    await client.query('RESET ROLE');
+    await client.query('UPDATE videos SET trail_id = NULL WHERE id = $1', [videoAPub]);
+    await client.query('SET LOCAL ROLE rekfy_app');
+    const afterMove = await client.query('SELECT video_id FROM resolve_public_trail_share($1)', [tokenTrail]);
+    assertCheck(
+      'moved_video_excluded_from_old_trail_share',
+      afterMove.rows.length === 0,
+      `rows=${afterMove.rows.length}`,
+    );
+
+    // 8. Public share rate limit enforces cap.
+    const rl1 = (await client.query('SELECT check_public_share_rate_limit($1, 2, 60) AS ok', ['test-rl-hash'])).rows[0].ok;
+    const rl2 = (await client.query('SELECT check_public_share_rate_limit($1, 2, 60) AS ok', ['test-rl-hash'])).rows[0].ok;
+    const rl3 = (await client.query('SELECT check_public_share_rate_limit($1, 2, 60) AS ok', ['test-rl-hash'])).rows[0].ok;
+    assertCheck(
+      'public_share_rate_limit_enforces_cap',
+      rl1 === true && rl2 === true && rl3 === false,
+      `results=${rl1},${rl2},${rl3}`,
+    );
   } finally {
     await client.query('ROLLBACK');
   }

@@ -495,26 +495,87 @@ export async function publishDriveFile(
   };
 }
 
+export interface DriveStorageQuota {
+  readonly limitBytes: number | null;
+  readonly usageBytes: number;
+  readonly usageInDriveBytes: number;
+  readonly usageInDriveTrashBytes: number;
+  readonly availableBytes: number | null;
+  readonly percentUsed: number | null;
+  readonly unlimited: boolean;
+}
+
 export interface GoogleAccountInfo {
   readonly accountRef: string;
   readonly email: string;
+  readonly quota: DriveStorageQuota | null;
 }
 
-export async function getGoogleAccountRef(
+function parseQuota(raw?: {
+  limit?: string | number;
+  usage?: string | number;
+  usageInDrive?: string | number;
+  usageInDriveTrash?: string | number;
+}): DriveStorageQuota | null {
+  if (!raw) return null;
+  const toNonNeg = (v: string | number | undefined): number => {
+    const n = Number(v ?? 0);
+    return Number.isFinite(n) && n >= 0 ? n : 0;
+  };
+  const hasLimit = raw.limit !== undefined && raw.limit !== null && String(raw.limit).trim() !== '';
+  const limitBytes = hasLimit ? toNonNeg(raw.limit) : null;
+  const usageBytes = toNonNeg(raw.usage);
+  const usageInDriveBytes = toNonNeg(raw.usageInDrive);
+  const usageInDriveTrashBytes = toNonNeg(raw.usageInDriveTrash);
+  const unlimited = limitBytes === null || limitBytes === 0;
+  const availableBytes = unlimited ? null : Math.max(0, limitBytes - usageBytes);
+  const percentUsed = unlimited
+    ? null
+    : Math.min(100, Math.round((usageBytes / limitBytes) * 100));
+
+  return {
+    limitBytes: unlimited ? null : limitBytes,
+    usageBytes,
+    usageInDriveBytes,
+    usageInDriveTrashBytes,
+    availableBytes,
+    percentUsed,
+    unlimited,
+  };
+}
+
+export async function getGoogleDriveAbout(
   accessToken: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<GoogleAccountInfo> {
   const data = await driveJsonFetch<{
     user?: { emailAddress?: string; permissionId?: string };
+    storageQuota?: {
+      limit?: string | number;
+      usage?: string | number;
+      usageInDrive?: string | number;
+      usageInDriveTrash?: string | number;
+    };
   }>(
-    `${DRIVE_API_BASE}/about?fields=user(emailAddress,permissionId)`,
+    `${DRIVE_API_BASE}/about?fields=user(emailAddress,permissionId),storageQuota(limit,usage,usageInDrive,usageInDriveTrash)`,
     accessToken,
     {},
     fetchImpl,
   );
   const email = data.user?.emailAddress?.trim() || 'google-account';
   const accountRef = data.user?.permissionId?.trim() || email;
-  return { accountRef, email };
+  return {
+    accountRef,
+    email,
+    quota: parseQuota(data.storageQuota),
+  };
+}
+
+export async function getGoogleAccountRef(
+  accessToken: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GoogleAccountInfo> {
+  return getGoogleDriveAbout(accessToken, fetchImpl);
 }
 
 export async function renameDriveItem(

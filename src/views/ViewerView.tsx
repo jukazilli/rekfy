@@ -5,6 +5,7 @@ import {
   ExternalLink,
   Maximize2,
   Minimize2,
+  RefreshCw,
 } from 'lucide-react';
 import {
   rekfyApi,
@@ -28,6 +29,7 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
   const [trailData, setTrailData] = useState<PublicTrailPayload | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [iframeNonce, setIframeNonce] = useState(0);
   const [notFound, setNotFound] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -154,10 +156,11 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
             <div className="rk-stack">
               {currentEmbedUrl ? (
                 <iframe
-                  key={currentEmbedUrl}
+                  key={`${currentEmbedUrl}#${iframeNonce}`}
                   className="rk-embed-frame"
                   src={currentEmbedUrl}
                   title={currentTitle || 'Vídeo Rekfy'}
+                  referrerPolicy="no-referrer"
                   allow="autoplay; fullscreen"
                 />
               ) : (
@@ -178,6 +181,16 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
                 </div>
 
                 <div className="rk-row">
+                  {currentEmbedUrl && (
+                    <button
+                      type="button"
+                      className="rk-btn rk-btn--outline"
+                      onClick={() => setIframeNonce((n) => n + 1)}
+                    >
+                      <RefreshCw size={15} aria-hidden="true" />
+                      <span>Recarregar player</span>
+                    </button>
+                  )}
                   {currentFallbackUrl && (
                     <a
                       className="rk-btn rk-btn--outline"
@@ -226,8 +239,9 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
               )}
 
               <p className="rk-small-muted">
-                Vídeos recém-enviados podem levar alguns instantes para o Google concluir o
-                processamento do player embutido.
+                Se o vídeo acabou de ser enviado, o player embutido do Google Drive costuma levar
+                entre 30 segundos e 2 minutos para liberar a reprodução. Use{' '}
+                <strong>Recarregar player</strong> ou <strong>Abrir no Google Drive</strong>.
               </p>
             </div>
 

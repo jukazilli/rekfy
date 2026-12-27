@@ -30,9 +30,12 @@ const MAX_JSON_BYTES = 64_000;
 
 const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'X-Content-Type-Options': 'nosniff',
-  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'Referrer-Policy': 'no-referrer',
   'Permissions-Policy': 'camera=(self), microphone=(self), display-capture=(self), geolocation=()',
   'X-Frame-Options': 'DENY',
+  'X-Permitted-Cross-Domain-Policies': 'none',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'Cross-Origin-Opener-Policy': 'same-origin-allow-popups',
   'Content-Security-Policy':
     "default-src 'self'; script-src 'self' https://accounts.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com; media-src 'self' blob:; connect-src 'self' https://www.googleapis.com https://accounts.google.com https://*.googleusercontent.com; frame-src https://drive.google.com https://accounts.google.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
 };
@@ -106,10 +109,26 @@ function assertSameOrigin(request: Request, requestUrl: URL): Response | null {
     return origin === requestUrl.origin ? null : json({ error: 'invalid_origin' }, 403);
   }
   const secFetchSite = request.headers.get('Sec-Fetch-Site');
-  if (secFetchSite !== null && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-    return json({ error: 'invalid_origin' }, 403);
+  if (secFetchSite === 'same-origin') {
+    return null;
   }
-  return null;
+  return json({ error: 'invalid_origin' }, 403);
+}
+
+async function checkPublicRateLimit(request: Request, env: RekfyEnv): Promise<boolean> {
+  const ip = request.headers.get('CF-Connecting-IP')?.trim() || 'unknown';
+  const ipHash = await sha256Base64Url(`rekfy-pub:${ip}`);
+  try {
+    return await withPublicShareRead(env, async (client) => {
+      const res = await client.query<{ ok: boolean }>(
+        'SELECT check_public_share_rate_limit($1, 60, 60) AS ok',
+        [ipHash],
+      );
+      return res.rows[0]?.ok !== false;
+    });
+  } catch {
+    return true;
+  }
 }
 
 async function readJsonBody(
@@ -359,7 +378,10 @@ async function handleAuthLogout(
   );
 }
 
-async function handlePublicVideo(token: string, env: RekfyEnv): Promise<Response> {
+async function handlePublicVideo(request: Request, token: string, env: RekfyEnv): Promise<Response> {
+  if (!(await checkPublicRateLimit(request, env))) {
+    return json({ error: 'rate_limited' }, 429, { 'Retry-After': '60' });
+  }
   if (!token || token.length < 16) return json({ error: 'not_found' }, 404);
   const digest = await sha256Base64Url(token);
   try {
@@ -398,7 +420,10 @@ async function handlePublicVideo(token: string, env: RekfyEnv): Promise<Response
   }
 }
 
-async function handlePublicTrail(token: string, env: RekfyEnv): Promise<Response> {
+async function handlePublicTrail(request: Request, token: string, env: RekfyEnv): Promise<Response> {
+  if (!(await checkPublicRateLimit(request, env))) {
+    return json({ error: 'rate_limited' }, 429, { 'Retry-After': '60' });
+  }
   if (!token || token.length < 16) return json({ error: 'not_found' }, 404);
   const digest = await sha256Base64Url(token);
   try {
@@ -469,11 +494,11 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
   // Public share resolution (no login required)
   const pubVideoMatch = /^\/api\/v1\/public\/videos\/([^/]+)$/.exec(pathname);
   if (pubVideoMatch && method === 'GET') {
-    return handlePublicVideo(decodeURIComponent(pubVideoMatch[1] ?? ''), env);
+    return handlePublicVideo(request, decodeURIComponent(pubVideoMatch[1] ?? ''), env);
   }
   const pubTrailMatch = /^\/api\/v1\/public\/trails\/([^/]+)$/.exec(pathname);
   if (pubTrailMatch && method === 'GET') {
-    return handlePublicTrail(decodeURIComponent(pubTrailMatch[1] ?? ''), env);
+    return handlePublicTrail(request, decodeURIComponent(pubTrailMatch[1] ?? ''), env);
   }
 
   // All remaining routes require authenticated Satortenet session.
@@ -553,6 +578,10 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
       return json({ error: 'invalid_payload' }, 400);
     }
     const row = await withUserTransaction(env, user.id, async (client) => {
+      const connCheck = await client.query('SELECT id FROM drive_connections WHERE id = $1', [
+        connectionId,
+      ]);
+      if (!connCheck.rows[0]) return null;
       const res = await client.query(
         `INSERT INTO trails (owner_user_id, connection_id, folder_id, title)
          VALUES ($1, $2, $3, $4)
@@ -561,9 +590,9 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
          RETURNING id, connection_id, folder_id, title, status, created_at, updated_at`,
         [user.id, connectionId, folderId, title],
       );
-      return res.rows[0];
+      return res.rows[0] ?? null;
     });
-    return json({ trail: row }, 201);
+    return row ? json({ trail: row }, 201) : json({ error: 'connection_not_found' }, 404);
   }
 
   const trailMatch = /^\/api\/v1\/trails\/([^/]+)$/.exec(pathname);
@@ -588,6 +617,12 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
             RETURNING id, connection_id, folder_id, title, status, created_at, updated_at`,
           [trailId, title, status],
         );
+        if (res.rows[0] && status === 'archived') {
+          await client.query(
+            "UPDATE trail_shares SET status = 'revoked', revoked_at = now() WHERE trail_id = $1 AND status = 'active'",
+            [trailId],
+          );
+        }
         return res.rows[0] ?? null;
       });
       return row ? json({ trail: row }) : json({ error: 'not_found' }, 404);
@@ -639,11 +674,19 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
         ? parsed.data.videoIds.filter((v): v is string => typeof v === 'string' && isUuid(v))
         : [];
       if (videoIds.length === 0) return json({ error: 'empty_selection' }, 400);
-      const rawToken = generateOpaqueToken(24);
+      const rawToken = generateOpaqueToken(32);
       const tokenDigest = await sha256Base64Url(rawToken);
       const share = await withUserTransaction(env, user.id, async (client) => {
         const check = await client.query('SELECT id FROM trails WHERE id = $1', [trailId]);
-        if (!check.rows[0]) return null;
+        if (!check.rows[0]) return { status: 404 as const };
+        const ownedVideos = await client.query<{ id: string }>(
+          'SELECT id FROM videos WHERE trail_id = $1 AND id = ANY($2::uuid[])',
+          [trailId, videoIds],
+        );
+        const ownedSet = new Set(ownedVideos.rows.map((r) => r.id));
+        if (ownedSet.size !== new Set(videoIds).size) {
+          return { status: 400 as const };
+        }
         await client.query(
           "UPDATE trail_shares SET status = 'revoked', revoked_at = now() WHERE trail_id = $1 AND status = 'active'",
           [trailId],
@@ -654,7 +697,7 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
           [user.id, trailId, tokenDigest, accessMode],
         );
         const shareId = created.rows[0]?.id;
-        if (!shareId) return null;
+        if (!shareId) return { status: 500 as const };
         for (let i = 0; i < videoIds.length; i++) {
           await client.query(
             `INSERT INTO trail_share_videos (trail_share_id, video_id, owner_user_id, position)
@@ -663,9 +706,14 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
             [shareId, videoIds[i], user.id, i],
           );
         }
-        return { id: shareId, token: rawToken, shareUrl: `${url.origin}/t/${rawToken}`, accessMode };
+        return {
+          status: 201 as const,
+          share: { id: shareId, token: rawToken, shareUrl: `${url.origin}/t/${rawToken}`, accessMode },
+        };
       });
-      return share ? json({ share }, 201) : json({ error: 'not_found' }, 404);
+      if (share.status === 404) return json({ error: 'not_found' }, 404);
+      if (share.status === 400) return json({ error: 'invalid_video_selection' }, 400);
+      return share.status === 201 ? json({ share: share.share }, 201) : json({ error: 'share_failed' }, 500);
     }
     if (method === 'DELETE') {
       await withUserTransaction(env, user.id, async (client) => {
@@ -722,6 +770,14 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
     const idempotencyKey = nonEmptyString(parsed.data.idempotencyKey, 128);
 
     const row = await withUserTransaction(env, user.id, async (client) => {
+      const connCheck = await client.query('SELECT id FROM drive_connections WHERE id = $1', [
+        connectionId,
+      ]);
+      if (!connCheck.rows[0]) return null;
+      if (trailId) {
+        const trailCheck = await client.query('SELECT id FROM trails WHERE id = $1', [trailId]);
+        if (!trailCheck.rows[0]) return null;
+      }
       const res = await client.query(
         `INSERT INTO videos (
            owner_user_id, connection_id, trail_id, provider_file_id, resource_key, web_view_link,
@@ -749,9 +805,9 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
           idempotencyKey,
         ],
       );
-      return res.rows[0];
+      return res.rows[0] ?? null;
     });
-    return json({ video: row }, 201);
+    return row ? json({ video: row }, 201) : json({ error: 'reference_not_found' }, 404);
   }
 
   const videoMatch = /^\/api\/v1\/videos\/([^/]+)$/.exec(pathname);
@@ -782,6 +838,10 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
           : null;
 
       const row = await withUserTransaction(env, user.id, async (client) => {
+        if (hasTrailId && trailId) {
+          const trailCheck = await client.query('SELECT id FROM trails WHERE id = $1', [trailId]);
+          if (!trailCheck.rows[0]) return null;
+        }
         const res = await client.query(
           `UPDATE videos
               SET title = COALESCE($2, title),
@@ -816,7 +876,7 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
       if ('error' in parsed) return parsed.error;
       const accessMode = parsed.data.accessMode === 'restricted' ? 'restricted' : 'anyone';
       const pubState = accessMode === 'restricted' ? 'published_restricted' : 'published_anyone';
-      const rawToken = generateOpaqueToken(24);
+      const rawToken = generateOpaqueToken(32);
       const tokenDigest = await sha256Base64Url(rawToken);
       const share = await withUserTransaction(env, user.id, async (client) => {
         const upd = await client.query(
@@ -846,6 +906,7 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
           "UPDATE video_shares SET status = 'revoked', revoked_at = now() WHERE video_id = $1 AND status = 'active'",
           [videoId],
         );
+        await client.query('DELETE FROM trail_share_videos WHERE video_id = $1', [videoId]);
         await client.query("UPDATE videos SET publication_state = 'private' WHERE id = $1", [videoId]);
       });
       return json({ ok: true });

@@ -63,6 +63,23 @@ export interface CodecCandidate {
 }
 
 export const SUPPORTED_CODECS: readonly CodecCandidate[] = [
+  // Prefer native MP4 (H.264/AAC) when supported: faster Google Drive processing
+  // and native playback across iOS/Safari downloads.
+  {
+    mimeType: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    videoBitsPerSecond: RECORDING_CONFIG.VIDEO.BITRATES.MP4_FALLBACK,
+    extension: 'mp4',
+  },
+  {
+    mimeType: 'video/mp4;codecs=avc1,mp4a.40.2',
+    videoBitsPerSecond: RECORDING_CONFIG.VIDEO.BITRATES.MP4_FALLBACK,
+    extension: 'mp4',
+  },
+  {
+    mimeType: 'video/mp4',
+    videoBitsPerSecond: RECORDING_CONFIG.VIDEO.BITRATES.MP4_FALLBACK,
+    extension: 'mp4',
+  },
   {
     mimeType: 'video/webm;codecs=vp9,opus',
     videoBitsPerSecond: RECORDING_CONFIG.VIDEO.BITRATES.VP9_OPUS,
@@ -82,16 +99,6 @@ export const SUPPORTED_CODECS: readonly CodecCandidate[] = [
     mimeType: 'video/webm',
     videoBitsPerSecond: RECORDING_CONFIG.VIDEO.BITRATES.WEBM_FALLBACK,
     extension: 'webm',
-  },
-  {
-    mimeType: 'video/mp4;codecs=avc1,mp4a.40.2',
-    videoBitsPerSecond: RECORDING_CONFIG.VIDEO.BITRATES.MP4_FALLBACK,
-    extension: 'mp4',
-  },
-  {
-    mimeType: 'video/mp4',
-    videoBitsPerSecond: RECORDING_CONFIG.VIDEO.BITRATES.MP4_FALLBACK,
-    extension: 'mp4',
   },
 ];
 

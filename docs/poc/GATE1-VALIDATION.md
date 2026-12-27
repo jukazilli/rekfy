@@ -72,7 +72,14 @@ Antes de executar os testes do Google Drive:
   - `GET /api/v1/auth/me` → `200` (`authenticated: false`, `ssoBound: true`).
   - `GET /api/v1/library` → `401`.
   - `GET /v/nonexistent-token-check` → `200` (`noindex, nofollow`, `private, no-store`).
-- **Pendente do responsável:**
-  1. Confirmar `https://rekfy-staging.smkahrun01.workers.dev` em **Origens JavaScript autorizadas** no Google Cloud Console (Client ID Web do projeto `satortenet`).
-  2. Executar o fluxo completo ponta a ponta no staging: login Satortenet → gravar tela (5 s) → salvar em trilha no Drive → publicar → assistir em aba anônima (`/t/:token`) → salvar referência na biblioteca.
-  3. Autorizar publicação de produção (`rekfy.satortenet.com`) quando os testes manuais forem aprovados.
+## 5. Melhorias de UX, Quota Drive e Hardening de Segurança (26/12/2026)
+
+- **Prioridade MP4 nativo:** `codecs.ts` prioriza `video/mp4` (`avc1`/`mp4a`) quando suportado pelo `MediaRecorder`, mantendo fallback automático para WebM VP9/VP8 + patch EBML `Duration`.
+- **Experiência de processamento Google Drive:** aviso pós-upload (~30 s a 2 min) e botão **Recarregar player** no espectador (`/v/:token` e `/t/:token`) sem recarregar a página inteira.
+- **Quota de armazenamento do Drive do operador:** leitura via `about?fields=user(...),storageQuota(...)` (mesmo escopo `drive.file`), exibindo espaço livre, usado, total, lixeira e barra de uso em **Configurações** e na revisão do **Gravador**, com alerta em `>= 90%` e bloqueio preventivo quando o vídeo exceder o espaço livre.
+- **Hardening de segurança (ver [ADR 006](../adr/0006-links-e-privacidade.md)):**
+  - Migration `003_security_hardening.sql` aplicada (`8/8 PASS` em `pnpm db:verify-rls` com rollback total).
+  - Tokens de compartilhamento de **256 bits** (apenas digest SHA-256 no banco), `Referrer-Policy: no-referrer`, HSTS, CSRF estrito (`403` sem `Origin`/`Sec-Fetch-Site`), rate limit em `/api/v1/public/*` (`429`), validação estrita de pertencimento de `connectionId`/`trailId`/`videoIds`, trigger de limpeza ao mover vídeo e `pagehide` limpando token GIS em memória.
+  - Deploy staging atualizado: **`https://rekfy-staging.smkahrun01.workers.dev`** (versão **`70e0793e-881e-4935-8df6-e93d11efdf26`**).
+  - Verificações locais: `pnpm audit --prod` (`0`), `pnpm typecheck` (`0`), `pnpm lint` (`0`), `pnpm test` (**4 arquivos / 24 testes PASS**), `pnpm build` (`0`).
+  - Smoke test ao vivo: `health` `200` (`no-referrer`, `HSTS`), `CSRF headerless POST logout` `403`, `/` `200` (`no-referrer`, `nosniff`), `/v/*` `200` (`no-referrer`, `noindex`, `private, no-store`), token inexistente `404`.

@@ -38,6 +38,7 @@ import {
   queryResumableOffset,
   runResumableUpload,
   type DriveFolder,
+  type DriveStorageQuota,
   type ResumableSessionState,
 } from '../drive';
 import { RECORDING_CONFIG, useRecorderEngine, type CaptureOptions } from '../recorder';
@@ -49,10 +50,12 @@ interface RecorderViewProps {
   readonly connection: DriveConnectionRecord | null;
   readonly trails: readonly TrailRecord[];
   readonly driveConnected: boolean;
+  readonly driveQuota: DriveStorageQuota | null;
   readonly driveRoot: DriveFolder | null;
   readonly driveUnassigned: DriveFolder | null;
   readonly initialTrailId?: string | null;
   readonly onConnectDrive: () => Promise<boolean>;
+  readonly onRefreshQuota: () => Promise<void>;
   readonly onDataChanged: () => Promise<void>;
   readonly onNavigate: (path: string) => void;
 }
@@ -62,10 +65,12 @@ export function RecorderView({
   connection,
   trails,
   driveConnected,
+  driveQuota,
   driveRoot,
   driveUnassigned,
   initialTrailId,
   onConnectDrive,
+  onRefreshQuota,
   onDataChanged,
   onNavigate,
 }: RecorderViewProps) {
@@ -156,6 +161,28 @@ export function RecorderView({
       setTrailBusy(false);
     }
   };
+
+  // Ensure resumable upload session URIs never linger in memory after leaving the view.
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+      setUploadSession(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!driveConnected) {
+      setUploadSession(null);
+    }
+  }, [driveConnected]);
+
+  const videoExceedsQuota = Boolean(
+    engine.result &&
+      driveQuota &&
+      !driveQuota.unlimited &&
+      driveQuota.availableBytes !== null &&
+      engine.result.bytes > driveQuota.availableBytes,
+  );
 
   const handleSaveToDrive = async (resumeExisting = false) => {
     if (!engine.result) return;
@@ -258,10 +285,10 @@ export function RecorderView({
 
       setSavedVideo(video);
       setUploadSession(null);
-      await onDataChanged();
+      await Promise.all([onDataChanged(), onRefreshQuota()]);
       setUploadMsg({
         kind: 'success',
-        text: 'Gravação salva diretamente no Google Drive! Novo vídeo mantido privado até você publicar.',
+        text: 'Vídeo salvo no Drive! Você já pode copiar e enviar o link — o player embutido do Google costuma liberar a reprodução em ~30 s a 2 min.',
       });
     } catch (err) {
       if (abortCtrl.signal.aborted) {
@@ -513,9 +540,49 @@ export function RecorderView({
                   Duração: {formatClock(engine.result.durationMs)} · {formatBytes(engine.result.bytes)}
                 </div>
                 <div>
-                  Seek WebM gravado: <strong>{engine.result.durationPatched ? 'Sim' : 'Não aplicável'}</strong>
+                  Formato: {engine.result.mimeType}
+                  {engine.result.extension === 'webm'
+                    ? ` · Seek gravado: ${engine.result.durationPatched ? 'Sim' : 'Não'}`
+                    : ' · MP4 nativo'}
                 </div>
               </div>
+
+              {driveConnected && driveQuota && (
+                <div
+                  className={`rk-alert ${
+                    videoExceedsQuota
+                      ? 'rk-alert--error'
+                      : (driveQuota.percentUsed ?? 0) >= 90
+                        ? ''
+                        : 'rk-alert--info'
+                  }`}
+                >
+                  <div className="rk-between">
+                    <strong>Espaço no Drive</strong>
+                    <span>
+                      {driveQuota.unlimited
+                        ? `${formatBytes(driveQuota.usageBytes)} usados`
+                        : `${formatBytes(driveQuota.availableBytes)} livres (${driveQuota.percentUsed}% usado)`}
+                    </span>
+                  </div>
+                  {!driveQuota.unlimited && driveQuota.percentUsed !== null && (
+                    <div className="rk-progress" aria-label="Uso do Google Drive">
+                      <span
+                        style={{
+                          width: `${driveQuota.percentUsed}%`,
+                          background: driveQuota.percentUsed >= 90 ? '#d9433d' : undefined,
+                        }}
+                      />
+                    </div>
+                  )}
+                  {videoExceedsQuota && (
+                    <span>
+                      Este arquivo ({formatBytes(engine.result.bytes)}) é maior que o espaço livre
+                      no seu Google Drive. Baixe localmente ou libere espaço antes de enviar.
+                    </span>
+                  )}
+                </div>
+              )}
 
               <button
                 type="button"
@@ -592,6 +659,7 @@ export function RecorderView({
                       <button
                         type="button"
                         className="rk-btn rk-btn--primary rk-btn--full"
+                        disabled={videoExceedsQuota}
                         onClick={() => void handleSaveToDrive(false)}
                       >
                         {driveConnected ? (

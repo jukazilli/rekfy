@@ -117,7 +117,27 @@ describe('Google Drive API helpers', () => {
       .fn()
       .mockResolvedValueOnce(
         new Response(
-          JSON.stringify({ user: { emailAddress: 'ana@empresa.com', permissionId: 'perm-1' } }),
+          JSON.stringify({
+            user: { emailAddress: 'ana@empresa.com', permissionId: 'perm-1' },
+            storageQuota: {
+              limit: String(15_000_000_000),
+              usage: String(14_620_000_000),
+              usageInDrive: String(12_000_000_000),
+              usageInDriveTrash: String(100_000_000),
+            },
+          }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            user: { emailAddress: 'corp@empresa.com', permissionId: 'perm-2' },
+            storageQuota: {
+              usage: String(5_000_000_000),
+              usageInDrive: String(4_000_000_000),
+            },
+          }),
           { status: 200 },
         ),
       )
@@ -138,7 +158,15 @@ describe('Google Drive API helpers', () => {
       );
 
     const acct = await getGoogleAccountRef('tok', fetchMock as unknown as typeof fetch);
-    expect(acct).toEqual({ accountRef: 'perm-1', email: 'ana@empresa.com' });
+    expect(acct.accountRef).toBe('perm-1');
+    expect(acct.email).toBe('ana@empresa.com');
+    expect(acct.quota?.percentUsed).toBe(97);
+    expect(acct.quota?.availableBytes).toBe(380_000_000);
+    expect(acct.quota?.unlimited).toBe(false);
+
+    const acctUnlimited = await getGoogleAccountRef('tok', fetchMock as unknown as typeof fetch);
+    expect(acctUnlimited.quota?.unlimited).toBe(true);
+    expect(acctUnlimited.quota?.availableBytes).toBeNull();
 
     const renamed = await renameDriveItem('tok', 'item-1', 'Novo nome', fetchMock as unknown as typeof fetch);
     expect(renamed.name).toBe('Novo nome');

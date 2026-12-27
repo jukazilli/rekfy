@@ -40,14 +40,14 @@ describe('codecs config', () => {
     expect(RECORDING_CONFIG.TIMING.COUNTDOWN_SECONDS).toBe(5);
   });
 
-  it('picks first supported codec and falls back cleanly', () => {
-    const vp9 = findSupportedCodec((m) => m.includes('vp9'));
-    expect(vp9?.mimeType).toBe('video/webm;codecs=vp9,opus');
-    expect(vp9?.extension).toBe('webm');
+  it('prefers native MP4 when supported and falls back to WebM cleanly', () => {
+    const mp4Preferred = findSupportedCodec((m) => m === 'video/mp4' || m.includes('vp9'));
+    expect(mp4Preferred?.mimeType).toBe('video/mp4');
+    expect(mp4Preferred?.extension).toBe('mp4');
 
-    const mp4 = findSupportedCodec((m) => m === 'video/mp4');
-    expect(mp4?.mimeType).toBe('video/mp4');
-    expect(mp4?.extension).toBe('mp4');
+    const vp9Fallback = findSupportedCodec((m) => m.includes('vp9'));
+    expect(vp9Fallback?.mimeType).toBe('video/webm;codecs=vp9,opus');
+    expect(vp9Fallback?.extension).toBe('webm');
 
     expect(findSupportedCodec(() => false)).toBeNull();
   });

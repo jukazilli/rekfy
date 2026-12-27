@@ -1,15 +1,18 @@
-import { HardDrive, LogIn, LogOut } from 'lucide-react';
+import { HardDrive, LogIn, LogOut, RefreshCw } from 'lucide-react';
 import { rekfyApi, type AuthState, type DriveConnectionRecord } from '../api/rekfyApi';
-import type { DriveFolder } from '../drive';
+import type { DriveFolder, DriveStorageQuota } from '../drive';
+import { formatBytes } from '../utils/format';
 
 interface SettingsViewProps {
   readonly auth: AuthState;
   readonly connection: DriveConnectionRecord | null;
   readonly driveConnected: boolean;
   readonly driveEmail: string | null;
+  readonly driveQuota: DriveStorageQuota | null;
   readonly driveRoot: DriveFolder | null;
   readonly backendBadge: string | null;
   readonly onConnectDrive: () => Promise<boolean>;
+  readonly onRefreshQuota: () => Promise<void>;
   readonly onDisconnectDrive: () => Promise<void>;
   readonly onLogout: () => Promise<void>;
 }
@@ -19,9 +22,11 @@ export function SettingsView({
   connection,
   driveConnected,
   driveEmail,
+  driveQuota,
   driveRoot,
   backendBadge,
   onConnectDrive,
+  onRefreshQuota,
   onDisconnectDrive,
   onLogout,
 }: SettingsViewProps) {
@@ -89,9 +94,66 @@ export function SettingsView({
             </button>
           )}
         </div>
+
+        {driveConnected && driveQuota && (
+          <div className="rk-stack" style={{ paddingTop: 6 }}>
+            <div className="rk-between">
+              <strong style={{ fontSize: 13 }}>Armazenamento disponível</strong>
+              <button
+                type="button"
+                className="rk-btn rk-btn--outline"
+                onClick={() => void onRefreshQuota()}
+              >
+                <RefreshCw size={14} aria-hidden="true" />
+                <span>Atualizar espaço</span>
+              </button>
+            </div>
+            <div className="rk-telemetry">
+              <div className="rk-stat">
+                <span>Livre</span>
+                <strong>
+                  {driveQuota.unlimited ? 'Ilimitado' : formatBytes(driveQuota.availableBytes)}
+                </strong>
+              </div>
+              <div className="rk-stat">
+                <span>Usado</span>
+                <strong>{formatBytes(driveQuota.usageBytes)}</strong>
+              </div>
+              <div className="rk-stat">
+                <span>Total</span>
+                <strong>
+                  {driveQuota.unlimited ? 'Sem limite' : formatBytes(driveQuota.limitBytes)}
+                </strong>
+              </div>
+              <div className="rk-stat">
+                <span>Lixeira</span>
+                <strong>{formatBytes(driveQuota.usageInDriveTrashBytes)}</strong>
+              </div>
+            </div>
+            {!driveQuota.unlimited && driveQuota.percentUsed !== null && (
+              <>
+                <div className="rk-progress" aria-label="Uso do Google Drive">
+                  <span
+                    style={{
+                      width: `${driveQuota.percentUsed}%`,
+                      background: driveQuota.percentUsed >= 90 ? '#d9433d' : undefined,
+                    }}
+                  />
+                </div>
+                {driveQuota.percentUsed >= 90 && (
+                  <div className="rk-alert">
+                    Seu Google Drive está com {driveQuota.percentUsed}% de uso. Libere espaço antes
+                    de enviar vídeos longos.
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+
         <p className="rk-small-muted">
-          O token Google fica apenas na memória do navegador. Desconectar não apaga vídeos nem
-          pastas do seu Google Drive.
+          O token Google fica apenas na memória do navegador e é limpo ao fechar a aba. Desconectar
+          não apaga vídeos nem pastas do seu Google Drive.
         </p>
       </div>
 

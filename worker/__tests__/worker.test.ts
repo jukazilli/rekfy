@@ -28,6 +28,8 @@ describe('Rekfy Worker', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(res.headers.get('Referrer-Policy')).toBe('no-referrer');
+    expect(res.headers.get('Strict-Transport-Security')).toContain('max-age=31536000');
     const body = (await res.json()) as Record<string, unknown>;
     expect(body.ok).toBe(true);
     expect(body.db).toBe('connected');
@@ -42,22 +44,47 @@ describe('Rekfy Worker', () => {
     expect(res.status).toBe(401);
   });
 
-  it('rejects cross-origin POST logout with 403', async () => {
-    const res = await worker.fetch(
+  it('rejects cross-origin and headerless POST logout with 403 (strict CSRF)', async () => {
+    const resCross = await worker.fetch(
       new Request('https://rekfy-staging.example/api/v1/auth/logout', {
         method: 'POST',
         headers: { Origin: 'https://evil.example' },
       }),
       makeEnv(),
     );
-    expect(res.status).toBe(403);
+    expect(resCross.status).toBe(403);
+
+    const resMissing = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/auth/logout', { method: 'POST' }),
+      makeEnv(),
+    );
+    expect(resMissing.status).toBe(403);
+  });
+
+  it('returns 429 when public share rate limit is exceeded', async () => {
+    const env = makeEnv({
+      __dbRunner: async (_userId, fn) =>
+        fn({
+          query: vi.fn().mockResolvedValue({ rows: [{ ok: false }], rowCount: 1 }),
+        }),
+    });
+    const res = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/public/videos/nonexistent-token-123456'),
+      env,
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBe('60');
   });
 
   it('returns 404 on unknown or revoked public video share', async () => {
     const env = makeEnv({
       __dbRunner: async (_userId, fn) =>
         fn({
-          query: vi.fn().mockResolvedValue({ rows: [], rowCount: 0 }),
+          query: vi.fn().mockImplementation((sql: string) =>
+            sql.includes('check_public_share_rate_limit')
+              ? Promise.resolve({ rows: [{ ok: true }], rowCount: 1 })
+              : Promise.resolve({ rows: [], rowCount: 0 }),
+          ),
         }),
     });
     const res = await worker.fetch(
