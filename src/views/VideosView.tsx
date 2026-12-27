@@ -1,0 +1,506 @@
+import { useState } from 'react';
+import {
+  CircleDot,
+  Copy,
+  ExternalLink,
+  Film,
+  FolderInput,
+  LogIn,
+  Pencil,
+  Share2,
+  Trash2,
+} from 'lucide-react';
+import {
+  rekfyApi,
+  type AuthState,
+  type ShareLinkResult,
+  type TrailRecord,
+  type VideoRecord,
+} from '../api/rekfyApi';
+import {
+  getActiveAccessToken,
+  moveDriveFile,
+  publishDriveFile,
+  renameDriveItem,
+  trashDriveFile,
+  type DriveFolder,
+} from '../drive';
+import { formatClock } from '../utils/format';
+import { Modal } from '../components/Modal';
+
+interface VideosViewProps {
+  readonly auth: AuthState;
+  readonly videos: readonly VideoRecord[];
+  readonly trails: readonly TrailRecord[];
+  readonly driveUnassigned: DriveFolder | null;
+  readonly onConnectDrive: () => Promise<boolean>;
+  readonly onDataChanged: () => Promise<void>;
+  readonly onNavigate: (path: string) => void;
+}
+
+export function VideosView({
+  auth,
+  videos,
+  trails,
+  driveUnassigned,
+  onConnectDrive,
+  onDataChanged,
+  onNavigate,
+}: VideosViewProps) {
+  const [notice, setNotice] = useState<{ kind: 'info' | 'success' | 'warn' | 'error'; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const [renameTarget, setRenameTarget] = useState<VideoRecord | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+
+  const [moveTarget, setMoveTarget] = useState<VideoRecord | null>(null);
+  const [moveTrailId, setMoveTrailId] = useState('');
+
+  const [shareTarget, setShareTarget] = useState<VideoRecord | null>(null);
+  const [shareMode, setShareMode] = useState<'anyone' | 'restricted'>('anyone');
+  const [shareCreated, setShareCreated] = useState<ShareLinkResult | null>(null);
+
+  const [deleteTarget, setDeleteTarget] = useState<{ video: VideoRecord; trashDrive: boolean } | null>(null);
+
+  const ensureDriveToken = async (): Promise<string | null> => {
+    const existing = getActiveAccessToken();
+    if (existing) return existing;
+    const ok = await onConnectDrive();
+    return ok ? getActiveAccessToken() : null;
+  };
+
+  const trailName = (id: string | null) => trails.find((t) => t.id === id)?.title ?? 'Sem trilha';
+
+  const handleRename = async () => {
+    if (!renameTarget || !renameValue.trim()) return;
+    setBusy(true);
+    try {
+      const token = await ensureDriveToken();
+      if (token) {
+        await renameDriveItem(token, renameTarget.provider_file_id, renameValue.trim());
+      }
+      await rekfyApi.updateVideo(renameTarget.id, { title: renameValue.trim() });
+      await onDataChanged();
+      setRenameTarget(null);
+      setNotice({ kind: 'success', text: 'Título atualizado.' });
+    } catch (err) {
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao renomear.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMove = async () => {
+    if (!moveTarget) return;
+    setBusy(true);
+    try {
+      const token = await ensureDriveToken();
+      const destTrail = trails.find((t) => t.id === moveTrailId) ?? null;
+      const oldTrail = trails.find((t) => t.id === moveTarget.trail_id) ?? null;
+      const addParent = destTrail?.folder_id ?? driveUnassigned?.id;
+      const removeParent = oldTrail?.folder_id ?? driveUnassigned?.id;
+      if (token && addParent) {
+        await moveDriveFile(token, moveTarget.provider_file_id, addParent, removeParent);
+      }
+      await rekfyApi.updateVideo(moveTarget.id, { trailId: destTrail?.id ?? null });
+      await onDataChanged();
+      setMoveTarget(null);
+      setNotice({ kind: 'success', text: 'Vídeo movido sem duplicação.' });
+    } catch (err) {
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao mover vídeo.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    if (!shareTarget) return;
+    setBusy(true);
+    try {
+      let effectiveMode = shareMode;
+      let warning = '';
+      if (shareMode === 'anyone') {
+        const token = await ensureDriveToken();
+        if (token) {
+          const perm = await publishDriveFile(token, shareTarget.provider_file_id);
+          if (!perm.ok) {
+            effectiveMode = 'restricted';
+            warning = ` (${perm.message})`;
+          }
+        }
+      }
+      const { share } = await rekfyApi.shareVideo(shareTarget.id, effectiveMode);
+      setShareCreated(share);
+      await onDataChanged();
+      setNotice({ kind: warning ? 'warn' : 'success', text: `Link gerado${warning}` });
+    } catch (err) {
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao compartilhar.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRevoke = async (video: VideoRecord) => {
+    setBusy(true);
+    try {
+      await rekfyApi.revokeVideoShare(video.id);
+      setShareCreated(null);
+      setShareTarget(null);
+      await onDataChanged();
+      setNotice({
+        kind: 'info',
+        text: 'Link Rekfy desativado. Permissões diretas no Google Drive permanecem gerenciáveis pelo Drive.',
+      });
+    } catch (err) {
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao revogar link.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setBusy(true);
+    try {
+      if (deleteTarget.trashDrive) {
+        const token = await ensureDriveToken();
+        if (!token) {
+          setBusy(false);
+          return;
+        }
+        await trashDriveFile(token, deleteTarget.video.provider_file_id);
+      }
+      await rekfyApi.deleteVideo(deleteTarget.video.id);
+      await onDataChanged();
+      setDeleteTarget(null);
+      setNotice({
+        kind: 'success',
+        text: deleteTarget.trashDrive
+          ? 'Arquivo enviado à lixeira do Google Drive e referência removida.'
+          : 'Referência removida da Rekfy. O arquivo continua no seu Google Drive.',
+      });
+    } catch (err) {
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao excluir.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!auth.authenticated) {
+    return (
+      <div className="rk-empty">
+        <Film size={32} aria-hidden="true" />
+        <p>Entre na sua conta Satortenet para gerenciar seus vídeos gravados.</p>
+        <a className="rk-btn rk-btn--primary" href={rekfyApi.loginUrl('/videos')}>
+          <LogIn size={15} aria-hidden="true" />
+          <span>Entrar na Satortenet</span>
+        </a>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rk-stack">
+      <div className="rk-page-head" style={{ marginBottom: 4 }}>
+        <div>
+          <h1>Meus vídeos</h1>
+          <p className="rk-sub">{videos.length} gravações registradas no Neon · arquivos no Google Drive</p>
+        </div>
+        <button
+          type="button"
+          className="rk-btn rk-btn--primary"
+          onClick={() => onNavigate('/gravar')}
+        >
+          <CircleDot size={15} aria-hidden="true" />
+          <span>Gravar tela</span>
+        </button>
+      </div>
+
+      {notice && (
+        <div
+          className={`rk-alert ${
+            notice.kind === 'error'
+              ? 'rk-alert--error'
+              : notice.kind === 'success'
+                ? 'rk-alert--success'
+                : notice.kind === 'info'
+                  ? 'rk-alert--info'
+                  : ''
+          }`}
+          role="status"
+        >
+          {notice.text}
+        </div>
+      )}
+
+      {videos.length === 0 ? (
+        <div className="rk-empty">
+          <Film size={30} aria-hidden="true" />
+          <p>Nenhum vídeo salvo ainda.</p>
+          <button
+            type="button"
+            className="rk-btn rk-btn--primary"
+            onClick={() => onNavigate('/gravar')}
+          >
+            Gravar primeiro vídeo
+          </button>
+        </div>
+      ) : (
+        <div className="rk-list">
+          {videos.map((v, i) => (
+            <div key={v.id} className="rk-list-row">
+              <span className="rk-small-muted">{i + 1}</span>
+              <div className="rk-list-meta">
+                <strong>{v.title}</strong>
+                <span className="rk-small-muted">
+                  {formatClock(v.duration_ms)} · {trailName(v.trail_id)} ·{' '}
+                  {v.has_active_share ? 'Publicado' : 'Privado'}
+                </span>
+              </div>
+              <div className="rk-row">
+                {v.web_view_link && (
+                  <a
+                    className="rk-icon-btn"
+                    href={v.web_view_link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Abrir no Google Drive"
+                    title="Abrir no Google Drive"
+                  >
+                    <ExternalLink size={16} aria-hidden="true" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="rk-icon-btn"
+                  aria-label="Renomear vídeo"
+                  onClick={() => {
+                    setRenameTarget(v);
+                    setRenameValue(v.title);
+                  }}
+                >
+                  <Pencil size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="rk-icon-btn"
+                  aria-label="Mover para trilha"
+                  onClick={() => {
+                    setMoveTarget(v);
+                    setMoveTrailId(v.trail_id ?? '');
+                  }}
+                >
+                  <FolderInput size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="rk-icon-btn"
+                  aria-label="Compartilhar vídeo"
+                  onClick={() => {
+                    setShareTarget(v);
+                    setShareMode(v.share_access_mode === 'restricted' ? 'restricted' : 'anyone');
+                    setShareCreated(null);
+                  }}
+                >
+                  <Share2 size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="rk-icon-btn rk-icon-btn--danger"
+                  aria-label="Remover ou excluir"
+                  onClick={() => setDeleteTarget({ video: v, trashDrive: false })}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {renameTarget && (
+        <Modal
+          title="Renomear vídeo"
+          onClose={() => setRenameTarget(null)}
+          footer={
+            <>
+              <button type="button" className="rk-btn rk-btn--outline" onClick={() => setRenameTarget(null)}>
+                Cancelar
+              </button>
+              <button type="button" className="rk-btn rk-btn--primary" disabled={busy} onClick={() => void handleRename()}>
+                Salvar
+              </button>
+            </>
+          }
+        >
+          <label className="rk-field">
+            <span>Novo título</span>
+            <input className="rk-input" value={renameValue} onChange={(e) => setRenameValue(e.target.value)} />
+          </label>
+        </Modal>
+      )}
+
+      {moveTarget && (
+        <Modal
+          title="Mover vídeo"
+          onClose={() => setMoveTarget(null)}
+          footer={
+            <>
+              <button type="button" className="rk-btn rk-btn--outline" onClick={() => setMoveTarget(null)}>
+                Cancelar
+              </button>
+              <button type="button" className="rk-btn rk-btn--primary" disabled={busy} onClick={() => void handleMove()}>
+                Mover
+              </button>
+            </>
+          }
+        >
+          <label className="rk-field">
+            <span>Trilha de destino</span>
+            <select className="rk-select" value={moveTrailId} onChange={(e) => setMoveTrailId(e.target.value)}>
+              <option value="">Sem trilha</option>
+              {trails.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="rk-sub">O arquivo será movido no Google Drive sem duplicação.</p>
+        </Modal>
+      )}
+
+      {shareTarget && (
+        <Modal
+          title="Compartilhar vídeo"
+          onClose={() => setShareTarget(null)}
+          footer={
+            shareCreated ? (
+              <>
+                <button
+                  type="button"
+                  className="rk-btn rk-btn--danger"
+                  disabled={busy}
+                  onClick={() => void handleRevoke(shareTarget)}
+                >
+                  Desativar link
+                </button>
+                <button
+                  type="button"
+                  className="rk-btn rk-btn--primary"
+                  onClick={() => {
+                    setShareTarget(null);
+                    onNavigate(`/v/${shareCreated.token}`);
+                  }}
+                >
+                  Abrir como espectador
+                </button>
+              </>
+            ) : (
+              <>
+                {shareTarget.has_active_share && (
+                  <button
+                    type="button"
+                    className="rk-btn rk-btn--danger"
+                    disabled={busy}
+                    onClick={() => void handleRevoke(shareTarget)}
+                  >
+                    Revogar link atual
+                  </button>
+                )}
+                <button type="button" className="rk-btn rk-btn--outline" onClick={() => setShareTarget(null)}>
+                  Cancelar
+                </button>
+                <button type="button" className="rk-btn rk-btn--primary" disabled={busy} onClick={() => void handlePublish()}>
+                  Gerar link
+                </button>
+              </>
+            )
+          }
+        >
+          {shareCreated ? (
+            <>
+              <div className="rk-alert rk-alert--success">Link opaco gerado com sucesso.</div>
+              <input className="rk-input" readOnly value={shareCreated.shareUrl} />
+              <button
+                type="button"
+                className="rk-btn rk-btn--outline"
+                onClick={() => void navigator.clipboard?.writeText(shareCreated.shareUrl)}
+              >
+                <Copy size={15} aria-hidden="true" />
+                <span>Copiar link</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <label className="rk-radio-card">
+                <input
+                  type="radio"
+                  name="vid-share-mode"
+                  checked={shareMode === 'anyone'}
+                  onChange={() => setShareMode('anyone')}
+                />
+                <span>
+                  <strong>Qualquer pessoa com o link</strong>
+                  <span className="rk-toggle-hint">Leitor apenas neste arquivo (sem descoberta).</span>
+                </span>
+              </label>
+              <label className="rk-radio-card">
+                <input
+                  type="radio"
+                  name="vid-share-mode"
+                  checked={shareMode === 'restricted'}
+                  onChange={() => setShareMode('restricted')}
+                />
+                <span>
+                  <strong>Restrito</strong>
+                  <span className="rk-toggle-hint">Mantém apenas as permissões já existentes no Drive.</span>
+                </span>
+              </label>
+            </>
+          )}
+        </Modal>
+      )}
+
+      {deleteTarget && (
+        <Modal
+          title="Remover vídeo"
+          onClose={() => setDeleteTarget(null)}
+          footer={
+            <>
+              <button type="button" className="rk-btn rk-btn--outline" onClick={() => setDeleteTarget(null)}>
+                Cancelar
+              </button>
+              <button type="button" className="rk-btn rk-btn--danger" disabled={busy} onClick={() => void handleDelete()}>
+                Confirmar
+              </button>
+            </>
+          }
+        >
+          <label className="rk-radio-card">
+            <input
+              type="radio"
+              checked={!deleteTarget.trashDrive}
+              onChange={() => setDeleteTarget({ video: deleteTarget.video, trashDrive: false })}
+            />
+            <span>
+              <strong>Remover somente da Rekfy</strong>
+              <span className="rk-toggle-hint">O arquivo original permanece no Google Drive.</span>
+            </span>
+          </label>
+          <label className="rk-radio-card">
+            <input
+              type="radio"
+              checked={deleteTarget.trashDrive}
+              onChange={() => setDeleteTarget({ video: deleteTarget.video, trashDrive: true })}
+            />
+            <span>
+              <strong>Enviar arquivo à lixeira do Drive</strong>
+              <span className="rk-toggle-hint">Remove também a referência da Rekfy.</span>
+            </span>
+          </label>
+        </Modal>
+      )}
+    </div>
+  );
+}

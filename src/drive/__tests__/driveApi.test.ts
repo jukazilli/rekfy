@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildDriveEmbedUrl,
+  checkDriveFolderStatus,
+  deleteEmptyDriveFolder,
   ensureRootFolder,
   ensureTrailFolder,
+  getGoogleAccountRef,
+  moveDriveFile,
   normalizeTrailKey,
   publishDriveFile,
   queryResumableOffset,
+  renameDriveItem,
   runResumableUpload,
 } from '../driveApi';
 
@@ -105,5 +110,47 @@ describe('Google Drive API helpers', () => {
     expect(res.ok).toBe(false);
     expect(res.mode).toBe('restricted');
     expect(res.restrictedByPolicy).toBe(true);
+  });
+
+  it('supports ADR 011 Drive account info, rename, move, empty folder guard and status check', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ user: { emailAddress: 'ana@empresa.com', permissionId: 'perm-1' } }),
+          { status: 200 },
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 'item-1', name: 'Novo nome' }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: 'file-1', parents: ['dest-1'] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ files: [{ id: 'child-1' }] }), { status: 200 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ id: 'folder-1', name: 'ERP', trashed: false, parents: ['root-1'] }),
+          { status: 200 },
+        ),
+      );
+
+    const acct = await getGoogleAccountRef('tok', fetchMock as unknown as typeof fetch);
+    expect(acct).toEqual({ accountRef: 'perm-1', email: 'ana@empresa.com' });
+
+    const renamed = await renameDriveItem('tok', 'item-1', 'Novo nome', fetchMock as unknown as typeof fetch);
+    expect(renamed.name).toBe('Novo nome');
+
+    const moved = await moveDriveFile('tok', 'file-1', 'dest-1', 'old-1', fetchMock as unknown as typeof fetch);
+    expect(moved.parents).toEqual(['dest-1']);
+
+    const delNonEmpty = await deleteEmptyDriveFolder('tok', 'folder-1', fetchMock as unknown as typeof fetch);
+    expect(delNonEmpty).toEqual({ ok: false, reason: 'not_empty' });
+
+    const status = await checkDriveFolderStatus('tok', 'folder-1', fetchMock as unknown as typeof fetch);
+    expect(status.exists).toBe(true);
+    expect(status.name).toBe('ERP');
   });
 });

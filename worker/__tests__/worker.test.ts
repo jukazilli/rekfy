@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import worker, { type RekfyEnv } from '../index';
+import worker, { sanitizeReturnTo, type RekfyEnv } from '../index';
 
 function makeEnv(overrides: Partial<RekfyEnv> = {}): RekfyEnv {
   return {
@@ -76,5 +76,22 @@ describe('Rekfy Worker', () => {
     expect(res.status).toBe(200);
     expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+  });
+
+  it('sanitizes returnTo paths against open redirects', () => {
+    expect(sanitizeReturnTo('/gravar')).toBe('/gravar');
+    expect(sanitizeReturnTo('/t/abc123')).toBe('/t/abc123');
+    expect(sanitizeReturnTo('//evil.com')).toBe('/inicio');
+    expect(sanitizeReturnTo('https://evil.com/phish')).toBe('/inicio');
+    expect(sanitizeReturnTo('javascript:alert(1)')).toBe('/inicio');
+    expect(sanitizeReturnTo(null)).toBe('/inicio');
+  });
+
+  it('blocks unauthenticated access to /api/v1/library', async () => {
+    const res = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/library'),
+      makeEnv(),
+    );
+    expect(res.status).toBe(401);
   });
 });

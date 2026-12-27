@@ -213,12 +213,28 @@ async function handleHealth(env: RekfyEnv): Promise<Response> {
   );
 }
 
+export function sanitizeReturnTo(raw: string | null | undefined): string {
+  if (!raw || typeof raw !== 'string') return '/inicio';
+  const trimmed = raw.trim();
+  if (
+    !trimmed.startsWith('/') ||
+    trimmed.startsWith('//') ||
+    trimmed.includes('://') ||
+    trimmed.includes('\\') ||
+    /[\r\n\t]/.test(trimmed)
+  ) {
+    return '/inicio';
+  }
+  return trimmed.slice(0, 200);
+}
+
 async function handleAuthLogin(requestUrl: URL, env: RekfyEnv): Promise<Response> {
   const accountUrl = (env.ACCOUNT_URL ?? DEFAULT_ACCOUNT_URL).replace(/\/+$/, '');
   const state = generateOpaqueToken(24);
   const verifier = generateOpaqueToken(32);
   const challenge = await sha256Base64Url(verifier);
   const redirectUri = `${requestUrl.origin}/api/v1/auth/sso/callback`;
+  const returnTo = sanitizeReturnTo(requestUrl.searchParams.get('returnTo'));
 
   const authUrl = new URL(`${accountUrl}/entrar`);
   authUrl.searchParams.set('client_id', env.PRODUCT_ID ?? 'rekfy');
@@ -226,7 +242,7 @@ async function handleAuthLogin(requestUrl: URL, env: RekfyEnv): Promise<Response
   authUrl.searchParams.set('code_challenge', challenge);
   authUrl.searchParams.set('state', state);
 
-  const oidcPayload = encodeURIComponent(JSON.stringify({ state, verifier }));
+  const oidcPayload = encodeURIComponent(JSON.stringify({ state, verifier, returnTo }));
   return new Response(null, {
     status: 302,
     headers: {
@@ -254,9 +270,13 @@ async function handleAuthCallback(
     });
   }
 
-  let parsed: { state?: string; verifier?: string };
+  let parsed: { state?: string; verifier?: string; returnTo?: string };
   try {
-    parsed = JSON.parse(decodeURIComponent(rawCookie)) as { state?: string; verifier?: string };
+    parsed = JSON.parse(decodeURIComponent(rawCookie)) as {
+      state?: string;
+      verifier?: string;
+      returnTo?: string;
+    };
   } catch {
     return new Response(null, {
       status: 302,
@@ -304,8 +324,9 @@ async function handleAuthCallback(
   }
 
   const ttl = Math.max(60, Number(exchanged.expiresIn ?? DEFAULT_SESSION_TTL));
+  const target = sanitizeReturnTo(parsed.returnTo);
   const headers = new Headers(PRIVATE_NOINDEX_HEADERS);
-  headers.set('Location', '/?auth=ok');
+  headers.set('Location', target);
   headers.append('Set-Cookie', clearOidc);
   headers.append(
     'Set-Cookie',
@@ -505,8 +526,18 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
   if (pathname === '/api/v1/trails' && method === 'GET') {
     const rows = await withUserTransaction(env, user.id, async (client) => {
       const res = await client.query(
-        `SELECT id, connection_id, folder_id, title, status, created_at, updated_at
-           FROM trails ORDER BY created_at DESC`,
+        `SELECT t.id, t.connection_id, t.folder_id, t.title, t.status, t.created_at, t.updated_at,
+                (SELECT count(*)::int FROM videos v WHERE v.trail_id = t.id) AS video_count,
+                EXISTS (
+                  SELECT 1 FROM trail_shares ts WHERE ts.trail_id = t.id AND ts.status = 'active'
+                ) AS has_active_share,
+                (
+                  SELECT ts.access_mode FROM trail_shares ts
+                   WHERE ts.trail_id = t.id AND ts.status = 'active'
+                   ORDER BY ts.created_at DESC LIMIT 1
+                ) AS share_access_mode
+           FROM trails t
+          ORDER BY t.created_at DESC`,
       );
       return res.rows;
     });
@@ -570,6 +601,31 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
     }
   }
 
+  // Trail Reorder
+  const trailReorderMatch = /^\/api\/v1\/trails\/([^/]+)\/reorder$/.exec(pathname);
+  if (trailReorderMatch && method === 'POST') {
+    const trailId = trailReorderMatch[1] ?? '';
+    if (!isUuid(trailId)) return json({ error: 'invalid_id' }, 400);
+    const parsed = await readJsonBody(request);
+    if ('error' in parsed) return parsed.error;
+    const videoIds = Array.isArray(parsed.data.videoIds)
+      ? parsed.data.videoIds.filter((v): v is string => typeof v === 'string' && isUuid(v))
+      : [];
+    if (videoIds.length === 0) return json({ error: 'invalid_payload' }, 400);
+    const ok = await withUserTransaction(env, user.id, async (client) => {
+      const check = await client.query('SELECT id FROM trails WHERE id = $1', [trailId]);
+      if (!check.rows[0]) return false;
+      for (let i = 0; i < videoIds.length; i++) {
+        await client.query(
+          'UPDATE videos SET position = $3 WHERE id = $1 AND trail_id = $2',
+          [videoIds[i], trailId, i],
+        );
+      }
+      return true;
+    });
+    return ok ? json({ ok: true }) : json({ error: 'not_found' }, 404);
+  }
+
   // Trail Share
   const trailShareMatch = /^\/api\/v1\/trails\/([^/]+)\/share$/.exec(pathname);
   if (trailShareMatch) {
@@ -626,9 +682,19 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
   if (pathname === '/api/v1/videos' && method === 'GET') {
     const rows = await withUserTransaction(env, user.id, async (client) => {
       const res = await client.query(
-        `SELECT id, connection_id, trail_id, provider_file_id, resource_key, web_view_link,
-                title, mime_type, duration_ms, size_bytes, position, publication_state, created_at, updated_at
-           FROM videos ORDER BY position ASC, created_at DESC`,
+        `SELECT v.id, v.connection_id, v.trail_id, v.provider_file_id, v.resource_key, v.web_view_link,
+                v.title, v.mime_type, v.duration_ms, v.size_bytes, v.position, v.publication_state,
+                v.created_at, v.updated_at,
+                EXISTS (
+                  SELECT 1 FROM video_shares vs WHERE vs.video_id = v.id AND vs.status = 'active'
+                ) AS has_active_share,
+                (
+                  SELECT vs.access_mode FROM video_shares vs
+                   WHERE vs.video_id = v.id AND vs.status = 'active'
+                   ORDER BY vs.created_at DESC LIMIT 1
+                ) AS share_access_mode
+           FROM videos v
+          ORDER BY v.position ASC, v.created_at DESC`,
       );
       return res.rows;
     });
@@ -783,6 +849,200 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
         await client.query("UPDATE videos SET publication_state = 'private' WHERE id = $1", [videoId]);
       });
       return json({ ok: true });
+    }
+  }
+
+  // Personal Library & Saved References
+  if (pathname === '/api/v1/library' && method === 'GET') {
+    const data = await withUserTransaction(env, user.id, async (client) => {
+      const plRes = await client.query<{
+        id: string;
+        title: string;
+        created_at: string;
+        updated_at: string;
+      }>('SELECT id, title, created_at, updated_at FROM playlists ORDER BY created_at DESC');
+      const itemsRes = await client.query<{
+        id: string;
+        playlist_id: string;
+        target_kind: 'video_share' | 'trail_share';
+        share_token: string | null;
+        alias: string | null;
+        resolved_title: string | null;
+        position: number;
+      }>(
+        `SELECT id, playlist_id, target_kind, share_token, alias, resolved_title, position
+           FROM playlist_items
+          ORDER BY position ASC, created_at ASC`,
+      );
+
+      const itemsWithStatus = await Promise.all(
+        itemsRes.rows.map(async (item) => {
+          let shareActive = false;
+          if (item.share_token && item.share_token.length >= 16) {
+            const digest = await sha256Base64Url(item.share_token);
+            const rpc =
+              item.target_kind === 'video_share'
+                ? 'SELECT 1 FROM resolve_public_video_share($1) LIMIT 1'
+                : 'SELECT 1 FROM resolve_public_trail_share($1) LIMIT 1';
+            const check = await client.query(rpc, [digest]);
+            shareActive = (check.rows.length ?? 0) > 0;
+          }
+          return {
+            id: item.id,
+            playlistId: item.playlist_id,
+            targetKind: item.target_kind,
+            shareToken: item.share_token,
+            alias: item.alias,
+            resolvedTitle: item.resolved_title,
+            position: item.position,
+            shareActive,
+          };
+        }),
+      );
+
+      return plRes.rows.map((p) => ({
+        id: p.id,
+        title: p.title,
+        createdAt: p.created_at,
+        updatedAt: p.updated_at,
+        items: itemsWithStatus.filter((i) => i.playlistId === p.id),
+      }));
+    });
+    return json({ playlists: data });
+  }
+
+  if (pathname === '/api/v1/library/save' && method === 'POST') {
+    const parsed = await readJsonBody(request);
+    if ('error' in parsed) return parsed.error;
+    const kind =
+      parsed.data.kind === 'video' || parsed.data.kind === 'trail' ? parsed.data.kind : null;
+    const token = nonEmptyString(parsed.data.token, 128);
+    const alias = nonEmptyString(parsed.data.alias, 200);
+    const requestedPlaylistId = nonEmptyString(parsed.data.playlistId, 64);
+    if (!kind || !token || token.length < 16) {
+      return json({ error: 'invalid_payload' }, 400);
+    }
+    if (requestedPlaylistId && !isUuid(requestedPlaylistId)) {
+      return json({ error: 'invalid_playlist_id' }, 400);
+    }
+
+    const digest = await sha256Base64Url(token);
+    const outcome = await withUserTransaction(env, user.id, async (client) => {
+      let shareId: string | null = null;
+      let resolvedTitle = '';
+      if (kind === 'video') {
+        const res = await client.query<{ share_id: string; title: string }>(
+          'SELECT share_id, title FROM resolve_public_video_share($1)',
+          [digest],
+        );
+        const row = res.rows[0];
+        if (!row) return { status: 404 as const };
+        shareId = row.share_id;
+        resolvedTitle = row.title;
+      } else {
+        const res = await client.query<{ share_id: string; trail_title: string }>(
+          'SELECT share_id, trail_title FROM resolve_public_trail_share($1) LIMIT 1',
+          [digest],
+        );
+        const row = res.rows[0];
+        if (!row) return { status: 404 as const };
+        shareId = row.share_id;
+        resolvedTitle = row.trail_title;
+      }
+
+      let playlistId = requestedPlaylistId;
+      if (playlistId) {
+        const check = await client.query('SELECT id FROM playlists WHERE id = $1', [playlistId]);
+        if (!check.rows[0]) return { status: 404 as const };
+      } else {
+        const existingPl = await client.query<{ id: string }>(
+          'SELECT id FROM playlists ORDER BY created_at ASC LIMIT 1',
+        );
+        if (existingPl.rows[0]?.id) {
+          playlistId = existingPl.rows[0].id;
+        } else {
+          const createdPl = await client.query<{ id: string }>(
+            'INSERT INTO playlists (owner_user_id, title) VALUES ($1, $2) RETURNING id',
+            [user.id, 'Meus treinamentos'],
+          );
+          playlistId = createdPl.rows[0]?.id ?? null;
+        }
+      }
+      if (!playlistId || !shareId) return { status: 500 as const };
+
+      const targetKind = kind === 'video' ? 'video_share' : 'trail_share';
+      const insertSql =
+        kind === 'video'
+          ? `INSERT INTO playlist_items (
+               owner_user_id, playlist_id, target_kind, video_share_id, share_token, alias, resolved_title
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (playlist_id, video_share_id) WHERE video_share_id IS NOT NULL
+             DO UPDATE SET alias = COALESCE(EXCLUDED.alias, playlist_items.alias),
+                           resolved_title = EXCLUDED.resolved_title,
+                           share_token = EXCLUDED.share_token
+             RETURNING id, playlist_id, target_kind, share_token, alias, resolved_title, position`
+          : `INSERT INTO playlist_items (
+               owner_user_id, playlist_id, target_kind, trail_share_id, share_token, alias, resolved_title
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (playlist_id, trail_share_id) WHERE trail_share_id IS NOT NULL
+             DO UPDATE SET alias = COALESCE(EXCLUDED.alias, playlist_items.alias),
+                           resolved_title = EXCLUDED.resolved_title,
+                           share_token = EXCLUDED.share_token
+             RETURNING id, playlist_id, target_kind, share_token, alias, resolved_title, position`;
+
+      const saved = await client.query(insertSql, [
+        user.id,
+        playlistId,
+        targetKind,
+        shareId,
+        token,
+        alias,
+        resolvedTitle,
+      ]);
+      return { status: 201 as const, item: saved.rows[0] };
+    });
+
+    if (outcome.status === 404) return json({ error: 'not_found' }, 404);
+    if (outcome.status !== 201) return json({ error: 'save_failed' }, 500);
+    return json({ item: outcome.item }, 201);
+  }
+
+  const playlistItemMatch = /^\/api\/v1\/playlists\/([^/]+)\/items\/([^/]+)$/.exec(pathname);
+  if (playlistItemMatch) {
+    const playlistId = playlistItemMatch[1] ?? '';
+    const itemId = playlistItemMatch[2] ?? '';
+    if (!isUuid(playlistId) || !isUuid(itemId)) return json({ error: 'invalid_id' }, 400);
+    if (method === 'PATCH') {
+      const parsed = await readJsonBody(request);
+      if ('error' in parsed) return parsed.error;
+      const alias = parsed.data.alias === null ? null : nonEmptyString(parsed.data.alias, 200);
+      const hasAlias = Object.prototype.hasOwnProperty.call(parsed.data, 'alias');
+      const position =
+        typeof parsed.data.position === 'number' && Number.isFinite(parsed.data.position)
+          ? Math.max(0, Math.floor(parsed.data.position))
+          : null;
+      const row = await withUserTransaction(env, user.id, async (client) => {
+        const res = await client.query(
+          `UPDATE playlist_items
+              SET alias = CASE WHEN $3::boolean THEN $4 ELSE alias END,
+                  position = COALESCE($5, position)
+            WHERE id = $1 AND playlist_id = $2
+            RETURNING id, playlist_id, target_kind, share_token, alias, resolved_title, position`,
+          [itemId, playlistId, hasAlias, alias, position],
+        );
+        return res.rows[0] ?? null;
+      });
+      return row ? json({ item: row }) : json({ error: 'not_found' }, 404);
+    }
+    if (method === 'DELETE') {
+      const deleted = await withUserTransaction(env, user.id, async (client) => {
+        const res = await client.query(
+          'DELETE FROM playlist_items WHERE id = $1 AND playlist_id = $2 RETURNING id',
+          [itemId, playlistId],
+        );
+        return (res.rowCount ?? 0) > 0;
+      });
+      return deleted ? json({ ok: true }) : json({ error: 'not_found' }, 404);
     }
   }
 

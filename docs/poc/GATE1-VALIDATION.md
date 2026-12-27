@@ -55,20 +55,24 @@ Antes de executar os testes do Google Drive:
 | Publicação por arquivo (`anyone/reader/allowFileDiscovery=false`) + verificação em aba anônima + erro `403` em Workspace restrito | Pendente |
 | Embed `iframe /preview` + atraso de processamento + fallback "Abrir no Google Drive" | Pendente |
 
-## 4. Staging Cloudflare + Neon provisionado (26/12/2026)
+## 4. Staging Cloudflare + Neon + SSO Satortenet (26/12/2026)
 
 - **Neon PostgreSQL 18.7 (`sa-east-1`, dedicado):** `ep-tiny-surf-b62zzv8m-pooler.c-2.sa-east-1.aws.neon.tech` / database `neondb`.
-  - Migration aplicada: `001_rekfy_foundation.sql` (`Pending: 0`, role `rekfy_app` com `bypassrls=false`).
+  - Migrations aplicadas: `001_rekfy_foundation.sql`, `002_playlist_share_ref.sql` (`Pending: 0`, role `rekfy_app` com `bypassrls=false`).
   - Prova real RLS (`pnpm db:verify-rls`): **`6/6 PASS`** (executada em transação com `ROLLBACK` total).
+- **SSO Satortenet (`7venbox@ddb9e45`):**
+  - Migration `015_add_rekfy_product.sql` aplicada nos 3 bancos Neon (`staging`, `test`, `production`) com `6/6 PASS` RLS em cada.
+  - `satortenet-account` publicado em `account.satortenet.com` (versão `b35cf3e6-8bdf-4741-9b79-909f0cfc6283`).
 - **Cloudflare Hyperdrive:** `rekfy-neon-staging` (`cdf02f0b0f1b4013bd52b26d6d6d7e24`, `caching: disabled`).
-- **Cloudflare Worker Staging:** `https://rekfy-staging.smkahrun01.workers.dev` (versão `df479c1f-92c3-4d7c-8031-adcc66b6a6bb`, Service Binding `ACCOUNT_SERVICE -> satortenet-account`).
+- **Cloudflare Worker Staging:** `https://rekfy-staging.smkahrun01.workers.dev` (versão `1f72e0d2-462c-40f3-8f49-719b02f0d7c1`, Service Binding `ACCOUNT_SERVICE -> satortenet-account`).
+- **Verificações locais MVP:** `pnpm audit --prod` (`0`), `pnpm typecheck` (`0`), `pnpm lint` (`0`), `pnpm test` (**4 arquivos / 23 testes PASS**), `pnpm build` (`0`).
 - **Smoke test ao vivo:**
-  - `GET /api/v1/health` → `200` (`ok: true`, `db: "connected"`, `rekfyAppRole: true`, `ssoBound: true`, `X-Robots-Tag: noindex, nofollow`, `Cache-Control: private, no-store`).
-  - `GET /api/v1/auth/me` → `200` (`authenticated: false`, `ssoBound: true`, `noindex`, `no-store`).
-  - `GET /api/v1/trails` → `401`.
-  - `GET /v/test-token` → `200` (`noindex, nofollow`, `private, no-store`).
-  - `GET /` → `200` HTML (`index.html` com `<meta name="robots" content="noindex, nofollow" />`).
+  - `GET /api/v1/health` → `200` (`ok: true`, `db: "connected"`, `rekfyAppRole: true`, `ssoBound: true`).
+  - `GET /api/v1/auth/login?returnTo=/gravar` → `302` para `https://account.satortenet.com/entrar?client_id=rekfy&...`.
+  - `GET /api/v1/auth/me` → `200` (`authenticated: false`, `ssoBound: true`).
+  - `GET /api/v1/library` → `401`.
+  - `GET /v/nonexistent-token-check` → `200` (`noindex, nofollow`, `private, no-store`).
 - **Pendente do responsável:**
-  1. Adicionar `https://rekfy-staging.smkahrun01.workers.dev` em **Origens JavaScript autorizadas** no Google Cloud Console (Client ID Web do projeto `satortenet`).
-  2. Executar os testes manuais da seção 3 diretamente no staging.
-  3. Autorizar atualização mínima no `7venbox` para registrar `'rekfy'` no SSO (`SSO_ALLOWED_CLIENTS`, `PRODUCT_REGISTRY` e migration de constraints `CHECK`).
+  1. Confirmar `https://rekfy-staging.smkahrun01.workers.dev` em **Origens JavaScript autorizadas** no Google Cloud Console (Client ID Web do projeto `satortenet`).
+  2. Executar o fluxo completo ponta a ponta no staging: login Satortenet → gravar tela (5 s) → salvar em trilha no Drive → publicar → assistir em aba anônima (`/t/:token`) → salvar referência na biblioteca.
+  3. Autorizar publicação de produção (`rekfy.satortenet.com`) quando os testes manuais forem aprovados.

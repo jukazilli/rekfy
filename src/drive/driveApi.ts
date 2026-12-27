@@ -494,3 +494,138 @@ export async function publishDriveFile(
     message: `Não foi possível publicar o arquivo (HTTP ${res.status}).`,
   };
 }
+
+export interface GoogleAccountInfo {
+  readonly accountRef: string;
+  readonly email: string;
+}
+
+export async function getGoogleAccountRef(
+  accessToken: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<GoogleAccountInfo> {
+  const data = await driveJsonFetch<{
+    user?: { emailAddress?: string; permissionId?: string };
+  }>(
+    `${DRIVE_API_BASE}/about?fields=user(emailAddress,permissionId)`,
+    accessToken,
+    {},
+    fetchImpl,
+  );
+  const email = data.user?.emailAddress?.trim() || 'google-account';
+  const accountRef = data.user?.permissionId?.trim() || email;
+  return { accountRef, email };
+}
+
+export async function renameDriveItem(
+  accessToken: string,
+  itemId: string,
+  newName: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string; name: string }> {
+  const cleanName = newName.trim();
+  if (!cleanName) throw new Error('Informe um nome válido.');
+  return driveJsonFetch<{ id: string; name: string }>(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(itemId)}?fields=id,name`,
+    accessToken,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ name: cleanName }),
+    },
+    fetchImpl,
+  );
+}
+
+export async function moveDriveFile(
+  accessToken: string,
+  fileId: string,
+  addParentId: string,
+  removeParentId?: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ id: string; parents: string[] }> {
+  const params = new URLSearchParams({ addParents: addParentId, fields: 'id,parents' });
+  if (removeParentId && removeParentId !== addParentId) {
+    params.set('removeParents', removeParentId);
+  }
+  return driveJsonFetch<{ id: string; parents: string[] }>(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?${params.toString()}`,
+    accessToken,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({}),
+    },
+    fetchImpl,
+  );
+}
+
+export async function trashDriveFile(
+  accessToken: string,
+  fileId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  await driveJsonFetch(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?fields=id,trashed`,
+    accessToken,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ trashed: true }),
+    },
+    fetchImpl,
+  );
+}
+
+export async function deleteEmptyDriveFolder(
+  accessToken: string,
+  folderId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ ok: true } | { ok: false; reason: 'not_empty' }> {
+  const q = encodeURIComponent(`'${escapeDriveQueryValue(folderId)}' in parents and trashed = false`);
+  const children = await driveJsonFetch<{ files?: Array<{ id: string }> }>(
+    `${DRIVE_API_BASE}/files?q=${q}&fields=files(id)&pageSize=1`,
+    accessToken,
+    {},
+    fetchImpl,
+  );
+  if ((children.files?.length ?? 0) > 0) {
+    return { ok: false, reason: 'not_empty' };
+  }
+  await trashDriveFile(accessToken, folderId, fetchImpl);
+  return { ok: true };
+}
+
+export interface DriveFolderStatus {
+  readonly exists: boolean;
+  readonly trashed: boolean;
+  readonly name?: string;
+  readonly parents?: readonly string[];
+}
+
+export async function checkDriveFolderStatus(
+  accessToken: string,
+  folderId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<DriveFolderStatus> {
+  const res = await fetchImpl(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(folderId)}?fields=id,name,trashed,parents`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    },
+  );
+  if (res.status === 404) {
+    return { exists: false, trashed: false };
+  }
+  if (!res.ok) {
+    throw new Error(`Falha ao verificar pasta no Drive (HTTP ${res.status}).`);
+  }
+  const data = (await res.json()) as {
+    name?: string;
+    trashed?: boolean;
+    parents?: string[];
+  };
+  return {
+    exists: !data.trashed,
+    trashed: Boolean(data.trashed),
+    name: data.name,
+    parents: data.parents,
+  };
+}
