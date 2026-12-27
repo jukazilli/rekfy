@@ -4,12 +4,118 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="referrer" content="no-referrer" />
+    <meta name="theme-color" content="#0B1320" />
+    <meta name="robots" content="index,follow,max-image-preview:large" />
+    <link rel="canonical" href="https://rekfy.satortenet.com/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>Rekfy — Gravador de tela online com Google Drive</title>
     <meta
       name="description"
-      content="Rekfy é o gravador de tela online da Satortenet para suporte técnico e treinamentos, com armazenamento exclusivamente no Google Drive do proprietário."
+      content="Grave sua tela no navegador, organize treinamentos em trilhas no seu Google Drive e compartilhe links limpos com seus clientes. Sem instalação e sem anúncios no player."
     />
-    <title>Rekfy — Gravador de tela online com Google Drive</title>
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="pt_BR" />
+    <meta property="og:site_name" content="Rekfy · Satortenet" />
+    <meta property="og:url" content="https://rekfy.satortenet.com/" />
+    <meta property="og:title" content="Rekfy — Gravador de tela online com Google Drive" />
+    <meta
+      property="og:description"
+      content="Explique uma vez e compartilhe sempre. Grave sua tela, organize em trilhas no Google Drive e envie um único link para seus clientes."
+    />
+    <meta property="og:image" content="https://rekfy.satortenet.com/screens/gravador.webp" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Rekfy — Gravador de tela online com Google Drive" />
+    <meta
+      name="twitter:description"
+      content="Gravador de tela online para suporte técnico, implantação de sistemas e treinamentos, com armazenamento exclusivo no seu Google Drive."
+    />
+    <meta name="twitter:image" content="https://rekfy.satortenet.com/screens/gravador.webp" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Rekfy",
+        "url": "https://rekfy.satortenet.com/",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Web (Chrome, Edge, Firefox, Safari)",
+        "inLanguage": "pt-BR",
+        "description": "Gravador de tela online do ecossistema Satortenet para profissionais de suporte técnico, TI e implantação de sistemas, com envio direto para o Google Drive do proprietário.",
+        "publisher": {
+          "@type": "Organization",
+          "name": "Satortenet",
+          "url": "https://satortenet.com/"
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "BRL"
+        }
+      }
+    </script>
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Os meus vídeos ficam armazenados nos servidores da Rekfy?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Não. O envio acontece diretamente do seu navegador para o seu Google Drive, dentro da pasta Meu Drive / Rekfy. Nenhum arquivo de vídeo é armazenado ou reencodado pelos servidores da Rekfy."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "O que significa o escopo mínimo drive.file do Google?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Com o escopo drive.file, a Rekfy só consegue acessar e gerenciar pastas e vídeos criados por ela mesma. Ela não lê seus outros arquivos, planilhas ou fotos do Google Drive."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Por que um vídeo recém-enviado pode levar alguns instantes para tocar?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Assim que o arquivo chega ao Google Drive, o próprio Google faz o processamento assíncrono para reprodução em streaming (normalmente de 30 segundos a 2 minutos em clipes curtos). O download direto já fica disponível na hora."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Meu cliente precisa criar conta para assistir aos treinamentos?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Não. Quando o proprietário libera o link como qualquer pessoa com o link, o cliente assiste direto no player limpo e sem anúncios. Criar conta Satortenet é opcional para quem quer salvar trilhas na biblioteca pessoal."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Preciso instalar algum programa ou extensão?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Não. Tudo roda diretamente nas APIs nativas de captura do navegador, com contagem regressiva de 5 segundos após a permissão, pausa e recuperação local de rascunhos."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "E se o espaço do meu Google Drive estiver cheio?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "A Rekfy consulta sua cota disponível antes do envio e alerta caso o vídeo ultrapasse o espaço livre. Mesmo assim, você sempre pode baixar a gravação localmente sem cadastro."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Como funcionam a revogação e a segurança dos links compartilhados?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Cada link compartilhável usa um token opaco de alta entropia (armazenado apenas como hash SHA-256), proteção contra vazamento de referrer e desativação imediata dentro da Rekfy. Vídeos movidos para fora de uma trilha saem automaticamente do link antigo."
+            }
+          }
+        ]
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
@@ -23,7 +129,8 @@
         </p>
         <p>
           <a href="/privacidade">Política de Privacidade</a> ·
-          <a href="/termos">Termos de Uso</a>
+          <a href="/termos">Termos de Uso</a> ·
+          <a href="https://satortenet.com/">Satortenet</a>
         </p>
       </main>
     </noscript>

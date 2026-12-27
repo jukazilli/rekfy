@@ -16,7 +16,7 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*", "/v/*", "/t/*"]
+    "run_worker_first": ["/api/*", "/v/*", "/t/*", "/blog", "/blog/*", "/sitemap.xml", "/media/*"]
   },
   "hyperdrive": [
     {
@@ -28,13 +28,18 @@
     {
       "binding": "ACCOUNT_SERVICE",
       "service": "satortenet-account"
+    },
+    {
+      "binding": "PAINEL_SERVICE",
+      "service": "satortenet-painel"
     }
   ],
   "vars": {
     "PRODUCT_ID": "rekfy",
     "ENV_NAME": "staging",
     "ACCOUNT_URL": "https://account.satortenet.com",
-    "HUB_URL": "https://satortenet.com"
+    "HUB_URL": "https://satortenet.com",
+    "ADSENSE_CLIENT_ID": ""
   },
   "env": {
     "production": {
@@ -51,13 +56,18 @@
         {
           "binding": "ACCOUNT_SERVICE",
           "service": "satortenet-account"
+        },
+        {
+          "binding": "PAINEL_SERVICE",
+          "service": "satortenet-painel"
         }
       ],
       "vars": {
         "PRODUCT_ID": "rekfy",
         "ENV_NAME": "production",
         "ACCOUNT_URL": "https://account.satortenet.com",
-        "HUB_URL": "https://satortenet.com"
+        "HUB_URL": "https://satortenet.com",
+        "ADSENSE_CLIENT_ID": ""
       }
     }
   }

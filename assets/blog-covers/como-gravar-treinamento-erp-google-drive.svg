@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B1320"/>
+      <stop offset="60%" stop-color="#152236"/>
+      <stop offset="100%" stop-color="#0D1928"/>
+    </linearGradient>
+    <radialGradient id="gl" cx="80%" cy="35%" r="55%">
+      <stop offset="0%" stop-color="#087968" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#0B1320" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="900" fill="url(#bg)"/>
+  <rect width="1600" height="900" fill="url(#gl)"/>
+  <g stroke="#FFFFFF" stroke-opacity="0.04" stroke-width="1">
+    <line x1="0" y1="225" x2="1600" y2="225"/>
+    <line x1="0" y1="450" x2="1600" y2="450"/>
+    <line x1="0" y1="675" x2="1600" y2="675"/>
+    <line x1="400" y1="0" x2="400" y2="900"/>
+    <line x1="800" y1="0" x2="800" y2="900"/>
+    <line x1="1200" y1="0" x2="1200" y2="900"/>
+  </g>
+  <rect x="116" y="156" width="54" height="54" rx="15" fill="none" stroke="#F04D45" stroke-width="6" transform="rotate(-8 143 183)"/>
+  <circle cx="143" cy="183" r="11" fill="#F04D45"/>
+  <text x="194" y="198" fill="#FFFFFF" font-family="system-ui, -apple-system, sans-serif" font-size="44" font-weight="700" letter-spacing="-1">rekfy<tspan fill="#F04D45">.</tspan></text>
+  <rect x="116" y="274" width="290" height="44" rx="22" fill="#D9433D" fill-opacity="0.18"/>
+  <text x="142" y="303" fill="#D9433D" font-family="system-ui, -apple-system, sans-serif" font-size="20" font-weight="700" letter-spacing="2">IMPLANTAÇÃO ERP</text>
+  <text x="116" y="420" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="72" font-weight="700" letter-spacing="-2">Treinamentos de ERP</text>
+  <text x="116" y="510" fill="#D9433D" font-family="system-ui, -apple-system, sans-serif" font-size="72" font-weight="700" letter-spacing="-2">direto no Google Drive</text>
+  <text x="116" y="600" fill="#CBD5E1" font-family="system-ui, -apple-system, sans-serif" font-size="30" font-weight="400">Aulas curtas, trilhas organizadas e um único link limpo.</text>
+  <text x="116" y="748" fill="#64748B" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="600" letter-spacing="1">REKFY · ECOSSISTEMA SATORTENET</text>
+  <g transform="translate(1110 265)">
+        <rect x="0" y="0" width="350" height="295" rx="24" fill="#101B2D" stroke="#D9433D" stroke-opacity="0.45" stroke-width="3"/>
+        <rect x="26" y="26" width="298" height="190" rx="14" fill="#0B1320"/>
+        <circle cx="175" cy="121" r="42" fill="#D9433D"/>
+        <polygon points="164,102 164,140 198,121" fill="#FFFFFF"/>
+        <rect x="26" y="236" width="298" height="12" rx="6" fill="#1E293B"/>
+        <rect x="26" y="236" width="142" height="12" rx="6" fill="#D9433D"/>
+      </g>
+</svg>

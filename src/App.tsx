@@ -218,8 +218,55 @@ export function App() {
   // Public landing
   if (path === '/') {
     return (
-      <PublicLayout auth={auth} onNavigate={navigate}>
+      <PublicLayout auth={auth} headerVariant="dark" currentPath="/" fullBleed onNavigate={navigate}>
         <LandingView onNavigate={navigate} />
+      </PublicLayout>
+    );
+  }
+
+  // Public Blog placeholder until Wave 2 SSR connects to satortenet-painel
+  if (path === '/blog' || path.startsWith('/blog/')) {
+    return (
+      <PublicLayout auth={auth} headerVariant="dark" currentPath="/blog" fullBleed onNavigate={navigate}>
+        <section className="rk-blog-soon">
+          <div className="rk-pub-wrap rk-blog-soon__in">
+            <span className="rk-eyebrow rk-eyebrow--dark">Blog Rekfy · Em breve</span>
+            <h1>Guias práticos sobre suporte técnico, implantação e treinamentos em vídeo</h1>
+            <p>
+              Estamos preparando nossa central editorial integrada ao ecossistema Satortenet com
+              artigos diretos ao ponto sobre gravação de tela, organização em trilhas no Google
+              Drive e atendimento assíncrono de clientes.
+            </p>
+            <div className="rk-row" style={{ justifyContent: 'center', marginTop: 8 }}>
+              <button
+                type="button"
+                className="rk-btn rk-btn--primary"
+                onClick={() => navigate('/gravar')}
+              >
+                <span>Começar a gravar tela</span>
+              </button>
+              <button
+                type="button"
+                className="rk-btn rk-btn--ghost-dark"
+                onClick={() => {
+                  navigate('/');
+                  window.setTimeout(() => {
+                    document.querySelector('#simulador')?.scrollIntoView({ behavior: 'smooth' });
+                  }, 60);
+                }}
+              >
+                <span>Simular trilha no Drive</span>
+              </button>
+              <a
+                className="rk-btn rk-btn--ghost-dark"
+                href="https://satortenet.com"
+                rel="noopener noreferrer"
+              >
+                <span>Conhecer ferramentas Satortenet</span>
+              </a>
+            </div>
+          </div>
+        </section>
       </PublicLayout>
     );
   }

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowLeft,
   ArrowUp,
+  Check,
   CircleDot,
   Copy,
   ExternalLink,
@@ -51,6 +52,13 @@ export function TrailDetailView({
   const [shareMode, setShareMode] = useState<'anyone' | 'restricted'>('anyone');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [shareCreated, setShareCreated] = useState<ShareLinkResult | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(t);
+  }, [copied]);
 
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameVal, setRenameVal] = useState('');
@@ -440,10 +448,13 @@ export function TrailDetailView({
               <button
                 type="button"
                 className="rk-btn rk-btn--outline"
-                onClick={() => void navigator.clipboard?.writeText(shareCreated.shareUrl)}
+                onClick={() => {
+                  void navigator.clipboard?.writeText(shareCreated.shareUrl);
+                  setCopied(true);
+                }}
               >
-                <Copy size={15} aria-hidden="true" />
-                <span>Copiar link</span>
+                {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                <span>{copied ? 'Copiado!' : 'Copiar link'}</span>
               </button>
             </>
           ) : (

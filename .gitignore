@@ -16,5 +16,6 @@ coverage/
 
 # Wrangler / local tool state
 .wrangler/
+.vite/
 .DS_Store
 Thumbs.db

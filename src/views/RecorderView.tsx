@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Camera,
+  Check,
   CheckCircle2,
   CircleDot,
   CloudUpload,
@@ -103,6 +104,13 @@ export function RecorderView({
   const [savedVideo, setSavedVideo] = useState<VideoRecord | null>(null);
   const [shareResult, setShareResult] = useState<ShareLinkResult | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 2000);
+    return () => window.clearTimeout(t);
+  }, [copied]);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -701,10 +709,13 @@ export function RecorderView({
                         <button
                           type="button"
                           className="rk-btn rk-btn--outline"
-                          onClick={() => void navigator.clipboard?.writeText(shareResult.shareUrl)}
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(shareResult.shareUrl);
+                            setCopied(true);
+                          }}
                         >
-                          <Copy size={15} aria-hidden="true" />
-                          <span>Copiar</span>
+                          {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                          <span>{copied ? 'Copiado!' : 'Copiar'}</span>
                         </button>
                         <button
                           type="button"

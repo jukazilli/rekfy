@@ -1,3 +1,4 @@
+import { handleBlogRequest } from './blog';
 import {
   checkDbHealth,
   isUuid,
@@ -9,10 +10,12 @@ import {
 export interface RekfyEnv extends DbEnv {
   readonly ASSETS: Fetcher;
   readonly ACCOUNT_SERVICE?: Fetcher;
+  readonly PAINEL_SERVICE?: Fetcher;
   readonly PRODUCT_ID?: string;
   readonly ENV_NAME?: string;
   readonly ACCOUNT_URL?: string;
   readonly HUB_URL?: string;
+  readonly ADSENSE_CLIENT_ID?: string;
 }
 
 interface AuthUser {
@@ -1179,6 +1182,12 @@ export default {
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
       for (const [k, v] of Object.entries(PRIVATE_NOINDEX_HEADERS)) headers.set(k, v);
       return new Response(assetRes.body, { status: assetRes.status, headers });
+    }
+
+    // BBC-style SSR Blog, RSS, dynamic sitemap and R2 media proxy.
+    const blogRes = await handleBlogRequest(request, env, url);
+    if (blogRes) {
+      return blogRes;
     }
 
     const res = await env.ASSETS.fetch(request);

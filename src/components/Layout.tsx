@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react';
 import {
+  BookOpen,
   Bookmark,
   CircleDot,
+  ExternalLink,
   Film,
   FolderOpen,
   House,
@@ -9,6 +11,8 @@ import {
   Settings,
 } from 'lucide-react';
 import { rekfyApi, type AuthState } from '../api/rekfyApi';
+import { HUB_URL } from '../data/ecosystem';
+import { PublicFooter, PublicHeader } from './EcosystemChrome';
 
 export interface BrandProps {
   readonly onNavigate: (path: string) => void;
@@ -32,51 +36,31 @@ export function Brand({ onNavigate }: BrandProps) {
 
 interface PublicLayoutProps {
   readonly auth: AuthState;
+  readonly headerVariant?: 'dark' | 'light';
+  readonly currentPath?: string;
+  readonly fullBleed?: boolean;
   readonly onNavigate: (path: string) => void;
   readonly children: ReactNode;
 }
 
-export function PublicLayout({ auth, onNavigate, children }: PublicLayoutProps) {
+export function PublicLayout({
+  auth,
+  headerVariant = 'dark',
+  currentPath = '/',
+  fullBleed = false,
+  onNavigate,
+  children,
+}: PublicLayoutProps) {
   return (
-    <div className="rk-shell">
-      <header className="rk-header">
-        <Brand onNavigate={onNavigate} />
-        <div className="rk-row">
-          {auth.authenticated ? (
-            <button
-              type="button"
-              className="rk-btn rk-btn--outline"
-              onClick={() => onNavigate('/inicio')}
-            >
-              <span>Meu espaço</span>
-            </button>
-          ) : (
-            <a className="rk-btn rk-btn--outline" href={rekfyApi.loginUrl('/inicio')}>
-              <LogIn size={15} aria-hidden="true" />
-              <span>Entrar</span>
-            </a>
-          )}
-          <button
-            type="button"
-            className="rk-btn rk-btn--primary"
-            onClick={() => onNavigate('/gravar')}
-          >
-            <CircleDot size={15} aria-hidden="true" />
-            <span>Gravar tela</span>
-          </button>
-        </div>
-      </header>
-      <main className="rk-public-main">{children}</main>
-      <footer className="rk-footer">
-        Rekfy · Ecossistema Satortenet · Seus vídeos permanecem no seu Google Drive. ·{' '}
-        <a href="/privacidade" style={{ color: 'inherit' }}>
-          Política de Privacidade
-        </a>{' '}
-        ·{' '}
-        <a href="/termos" style={{ color: 'inherit' }}>
-          Termos de Uso
-        </a>
-      </footer>
+    <div className={`rk-shell ${fullBleed ? 'rk-shell--public-dark' : ''}`}>
+      <PublicHeader
+        auth={auth}
+        variant={headerVariant}
+        currentPath={currentPath}
+        onNavigate={onNavigate}
+      />
+      <main className={fullBleed ? 'rk-landing-main' : 'rk-public-main'}>{children}</main>
+      <PublicFooter onNavigate={onNavigate} />
     </div>
   );
 }
@@ -160,6 +144,22 @@ export function WorkspaceLayout({
               </button>
             ))}
           </nav>
+
+          <div className="rk-side-foot">
+            <a className="rk-side-ext" href="/blog">
+              <BookOpen size={15} aria-hidden="true" />
+              <span>Blog Rekfy</span>
+            </a>
+            <a
+              className="rk-side-ext"
+              href={HUB_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <ExternalLink size={15} aria-hidden="true" />
+              <span>Ecossistema Satortenet</span>
+            </a>
+          </div>
         </aside>
         <main className="rk-workspace-main">{children}</main>
       </div>
