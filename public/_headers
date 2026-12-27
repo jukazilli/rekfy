@@ -44,6 +44,10 @@
   X-Robots-Tag: noindex, nofollow
   Cache-Control: private, no-store
 
+/biblioteca/*
+  X-Robots-Tag: noindex, nofollow
+  Cache-Control: private, no-store
+
 /configuracoes
   X-Robots-Tag: noindex, nofollow
   Cache-Control: private, no-store

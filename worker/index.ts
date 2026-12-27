@@ -118,19 +118,29 @@ function assertSameOrigin(request: Request, requestUrl: URL): Response | null {
   return json({ error: 'invalid_origin' }, 403);
 }
 
-async function checkPublicRateLimit(request: Request, env: RekfyEnv): Promise<boolean> {
-  const ip = request.headers.get('CF-Connecting-IP')?.trim() || 'unknown';
-  const ipHash = await sha256Base64Url(`rekfy-pub:${ip}`);
+type RateLimitResult = 'ok' | 'limited' | 'error';
+
+async function checkPublicRateLimit(
+  request: Request,
+  env: RekfyEnv,
+  scope = 'rekfy-pub',
+  subject?: string,
+): Promise<RateLimitResult> {
+  const cfIp = request.headers.get('CF-Connecting-IP')?.trim();
+  const xffIp = request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim();
+  const ip = cfIp || xffIp || (subject ? '' : 'unknown');
+  const key = subject ? `${scope}:${subject}:${ip || 'no-ip'}` : `${scope}:${ip}`;
+  const ipHash = await sha256Base64Url(key);
   try {
     return await withPublicShareRead(env, async (client) => {
       const res = await client.query<{ ok: boolean }>(
         'SELECT check_public_share_rate_limit($1, 60, 60) AS ok',
         [ipHash],
       );
-      return res.rows[0]?.ok !== false;
+      return res.rows[0]?.ok === false ? 'limited' : 'ok';
     });
   } catch {
-    return true;
+    return 'error';
   }
 }
 
@@ -160,14 +170,31 @@ async function readJsonBody(
   }
 }
 
-function safeHttpsUrl(value: unknown): string | null {
+const DRIVE_ID_PATTERN = /^[a-zA-Z0-9_-]{5,128}$/;
+
+function safeDriveId(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  return DRIVE_ID_PATTERN.test(trimmed) ? trimmed : null;
+}
+
+function safeDriveWebViewLink(value: unknown): string | null {
   if (typeof value !== 'string' || !value.trim()) return null;
   try {
     const u = new URL(value.trim());
-    return u.protocol === 'https:' ? u.toString() : null;
+    if (u.protocol !== 'https:') return null;
+    if (u.hostname !== 'drive.google.com' && u.hostname !== 'docs.google.com') return null;
+    return u.toString();
   } catch {
     return null;
   }
+}
+
+function buildDriveFallbackLink(fileId: string, storedLink: string | null): string {
+  return (
+    safeDriveWebViewLink(storedLink) ??
+    `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`
+  );
 }
 
 function nonEmptyString(value: unknown, max = 200): string | null {
@@ -243,7 +270,9 @@ export function sanitizeReturnTo(raw: string | null | undefined): string {
     trimmed.startsWith('//') ||
     trimmed.includes('://') ||
     trimmed.includes('\\') ||
-    /[\r\n\t]/.test(trimmed)
+    /[\r\n\t]/.test(trimmed) ||
+    trimmed === '/api' ||
+    trimmed.startsWith('/api/')
   ) {
     return '/inicio';
   }
@@ -313,31 +342,39 @@ async function handleAuthCallback(
     });
   }
 
-  const exchangeRes = await env.ACCOUNT_SERVICE.fetch(
-    'https://account.internal/api/v1/internal/sessions/exchange',
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        code,
-        codeVerifier: parsed.verifier,
-        clientId: env.PRODUCT_ID ?? 'rekfy',
-        redirectUri: `${requestUrl.origin}/api/v1/auth/sso/callback`,
-      }),
-    },
-  );
+  let exchanged: { sessionToken?: string; expiresIn?: number };
+  try {
+    const exchangeRes = await env.ACCOUNT_SERVICE.fetch(
+      'https://account.internal/api/v1/internal/sessions/exchange',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          codeVerifier: parsed.verifier,
+          clientId: env.PRODUCT_ID ?? 'rekfy',
+          redirectUri: `${requestUrl.origin}/api/v1/auth/sso/callback`,
+        }),
+      },
+    );
 
-  if (!exchangeRes.ok) {
+    if (!exchangeRes.ok) {
+      return new Response(null, {
+        status: 302,
+        headers: { Location: '/?auth=exchange_failed', 'Set-Cookie': clearOidc, ...PRIVATE_NOINDEX_HEADERS },
+      });
+    }
+
+    exchanged = (await exchangeRes.json()) as {
+      sessionToken?: string;
+      expiresIn?: number;
+    };
+  } catch {
     return new Response(null, {
       status: 302,
       headers: { Location: '/?auth=exchange_failed', 'Set-Cookie': clearOidc, ...PRIVATE_NOINDEX_HEADERS },
     });
   }
-
-  const exchanged = (await exchangeRes.json()) as {
-    sessionToken?: string;
-    expiresIn?: number;
-  };
   if (!exchanged.sessionToken) {
     return new Response(null, {
       status: 302,
@@ -382,8 +419,12 @@ async function handleAuthLogout(
 }
 
 async function handlePublicVideo(request: Request, token: string, env: RekfyEnv): Promise<Response> {
-  if (!(await checkPublicRateLimit(request, env))) {
+  const rl = await checkPublicRateLimit(request, env, 'rekfy-pub');
+  if (rl === 'limited') {
     return json({ error: 'rate_limited' }, 429, { 'Retry-After': '60' });
+  }
+  if (rl === 'error') {
+    return json({ error: 'service_unavailable' }, 503);
   }
   if (!token || token.length < 16) return json({ error: 'not_found' }, 404);
   const digest = await sha256Base64Url(token);
@@ -413,9 +454,7 @@ async function handlePublicVideo(request: Request, token: string, env: RekfyEnv)
         accessMode: row.access_mode,
         publicationState: row.publication_state,
         embedUrl: buildEmbedUrl(row.provider_file_id, row.resource_key),
-        webViewLink:
-          row.web_view_link ??
-          `https://drive.google.com/file/d/${encodeURIComponent(row.provider_file_id)}/view`,
+        webViewLink: buildDriveFallbackLink(row.provider_file_id, row.web_view_link),
       },
     });
   } catch {
@@ -424,8 +463,12 @@ async function handlePublicVideo(request: Request, token: string, env: RekfyEnv)
 }
 
 async function handlePublicTrail(request: Request, token: string, env: RekfyEnv): Promise<Response> {
-  if (!(await checkPublicRateLimit(request, env))) {
+  const rl = await checkPublicRateLimit(request, env, 'rekfy-pub');
+  if (rl === 'limited') {
     return json({ error: 'rate_limited' }, 429, { 'Retry-After': '60' });
+  }
+  if (rl === 'error') {
+    return json({ error: 'service_unavailable' }, 503);
   }
   if (!token || token.length < 16) return json({ error: 'not_found' }, 404);
   const digest = await sha256Base64Url(token);
@@ -461,9 +504,7 @@ async function handlePublicTrail(request: Request, token: string, env: RekfyEnv)
           durationMs: r.duration_ms,
           position: r.video_position,
           embedUrl: buildEmbedUrl(r.provider_file_id, r.resource_key),
-          webViewLink:
-            r.web_view_link ??
-            `https://drive.google.com/file/d/${encodeURIComponent(r.provider_file_id)}/view`,
+          webViewLink: buildDriveFallbackLink(r.provider_file_id, r.web_view_link),
         })),
       },
     });
@@ -529,9 +570,15 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
     const parsed = await readJsonBody(request);
     if ('error' in parsed) return parsed.error;
     const googleAccountRef = nonEmptyString(parsed.data.googleAccountRef, 255);
-    const rootFolderId = nonEmptyString(parsed.data.rootFolderId, 255);
-    const unassignedFolderId = nonEmptyString(parsed.data.unassignedFolderId, 255);
-    if (!googleAccountRef || !rootFolderId) {
+    const rootFolderId = safeDriveId(parsed.data.rootFolderId);
+    const rawUnassigned = parsed.data.unassignedFolderId;
+    const unassignedFolderId =
+      rawUnassigned === null || rawUnassigned === undefined ? null : safeDriveId(rawUnassigned);
+    if (
+      !googleAccountRef ||
+      !rootFolderId ||
+      (rawUnassigned !== null && rawUnassigned !== undefined && !unassignedFolderId)
+    ) {
       return json({ error: 'invalid_payload' }, 400);
     }
     const row = await withUserTransaction(env, user.id, async (client) => {
@@ -575,7 +622,7 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
     const parsed = await readJsonBody(request);
     if ('error' in parsed) return parsed.error;
     const connectionId = nonEmptyString(parsed.data.connectionId, 64);
-    const folderId = nonEmptyString(parsed.data.folderId, 255);
+    const folderId = safeDriveId(parsed.data.folderId);
     const title = nonEmptyString(parsed.data.title, 200);
     if (!connectionId || !isUuid(connectionId) || !folderId || !title) {
       return json({ error: 'invalid_payload' }, 400);
@@ -759,14 +806,26 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
       parsed.data.trailId === null || parsed.data.trailId === undefined
         ? null
         : nonEmptyString(parsed.data.trailId, 64);
-    const providerFileId = nonEmptyString(parsed.data.providerFileId, 255);
+    const providerFileId = safeDriveId(parsed.data.providerFileId);
     const title = nonEmptyString(parsed.data.title, 200);
     if (!connectionId || !isUuid(connectionId) || !providerFileId || !title) {
       return json({ error: 'invalid_payload' }, 400);
     }
     if (trailId && !isUuid(trailId)) return json({ error: 'invalid_trail_id' }, 400);
     const resourceKey = nonEmptyString(parsed.data.resourceKey, 255);
-    const webViewLink = safeHttpsUrl(parsed.data.webViewLink);
+    const rawWebViewLink = parsed.data.webViewLink;
+    const webViewLink =
+      rawWebViewLink === null || rawWebViewLink === undefined || rawWebViewLink === ''
+        ? null
+        : safeDriveWebViewLink(rawWebViewLink);
+    if (
+      rawWebViewLink !== null &&
+      rawWebViewLink !== undefined &&
+      rawWebViewLink !== '' &&
+      !webViewLink
+    ) {
+      return json({ error: 'invalid_web_view_link' }, 400);
+    }
     const mimeType = nonEmptyString(parsed.data.mimeType, 120) ?? 'video/webm';
     const durationMs = Math.max(0, Math.floor(Number(parsed.data.durationMs ?? 0) || 0));
     const sizeBytes = Math.max(0, Math.floor(Number(parsed.data.sizeBytes ?? 0) || 0));
@@ -916,7 +975,7 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
     }
   }
 
-  // Personal Library & Saved References
+  // Personal Library & Saved References (zero raw share_token storage / no N+1)
   if (pathname === '/api/v1/library' && method === 'GET') {
     const data = await withUserTransaction(env, user.id, async (client) => {
       const plRes = await client.query<{
@@ -929,53 +988,104 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
         id: string;
         playlist_id: string;
         target_kind: 'video_share' | 'trail_share';
-        share_token: string | null;
         alias: string | null;
         resolved_title: string | null;
         position: number;
+        share_active: boolean;
       }>(
-        `SELECT id, playlist_id, target_kind, share_token, alias, resolved_title, position
-           FROM playlist_items
-          ORDER BY position ASC, created_at ASC`,
+        `SELECT id, playlist_id, target_kind, alias, resolved_title, position, share_active
+           FROM list_user_playlist_items()`,
       );
 
-      const itemsWithStatus = await Promise.all(
-        itemsRes.rows.map(async (item) => {
-          let shareActive = false;
-          if (item.share_token && item.share_token.length >= 16) {
-            const digest = await sha256Base64Url(item.share_token);
-            const rpc =
-              item.target_kind === 'video_share'
-                ? 'SELECT 1 FROM resolve_public_video_share($1) LIMIT 1'
-                : 'SELECT 1 FROM resolve_public_trail_share($1) LIMIT 1';
-            const check = await client.query(rpc, [digest]);
-            shareActive = (check.rows.length ?? 0) > 0;
-          }
-          return {
-            id: item.id,
-            playlistId: item.playlist_id,
-            targetKind: item.target_kind,
-            shareToken: item.share_token,
-            alias: item.alias,
-            resolvedTitle: item.resolved_title,
-            position: item.position,
-            shareActive,
-          };
-        }),
-      );
+      const items = itemsRes.rows.map((item) => ({
+        id: item.id,
+        playlistId: item.playlist_id,
+        targetKind: item.target_kind,
+        alias: item.alias,
+        resolvedTitle: item.resolved_title,
+        position: item.position,
+        shareActive: Boolean(item.share_active),
+      }));
 
       return plRes.rows.map((p) => ({
         id: p.id,
         title: p.title,
         createdAt: p.created_at,
         updatedAt: p.updated_at,
-        items: itemsWithStatus.filter((i) => i.playlistId === p.id),
+        items: items.filter((i) => i.playlistId === p.id),
       }));
     });
     return json({ playlists: data });
   }
 
+  const libraryResolveMatch = /^\/api\/v1\/library\/items\/([^/]+)\/resolve$/.exec(pathname);
+  if (libraryResolveMatch && method === 'GET') {
+    const itemId = libraryResolveMatch[1] ?? '';
+    if (!isUuid(itemId)) return json({ error: 'invalid_id' }, 400);
+    const rows = await withUserTransaction(env, user.id, async (client) => {
+      const res = await client.query<{
+        target_kind: 'video_share' | 'trail_share';
+        share_id: string;
+        trail_id: string | null;
+        trail_title: string | null;
+        access_mode: string;
+        video_id: string;
+        video_title: string;
+        mime_type: string;
+        duration_ms: number;
+        provider_file_id: string;
+        resource_key: string | null;
+        web_view_link: string | null;
+        publication_state: string;
+        video_position: number;
+      }>('SELECT * FROM resolve_saved_playlist_item($1)', [itemId]);
+      return res.rows;
+    });
+    const first = rows[0];
+    if (!first) return json({ error: 'not_found' }, 404);
+    if (first.target_kind === 'video_share') {
+      return json({
+        kind: 'video',
+        video: {
+          id: first.video_id,
+          title: first.video_title,
+          mimeType: first.mime_type,
+          durationMs: first.duration_ms,
+          accessMode: first.access_mode,
+          publicationState: first.publication_state,
+          embedUrl: buildEmbedUrl(first.provider_file_id, first.resource_key),
+          webViewLink: buildDriveFallbackLink(first.provider_file_id, first.web_view_link),
+        },
+      });
+    }
+    return json({
+      kind: 'trail',
+      trail: {
+        id: first.trail_id ?? '',
+        title: first.trail_title ?? '',
+        accessMode: first.access_mode,
+        videos: rows.map((r) => ({
+          id: r.video_id,
+          title: r.video_title,
+          mimeType: r.mime_type,
+          durationMs: r.duration_ms,
+          position: r.video_position,
+          embedUrl: buildEmbedUrl(r.provider_file_id, r.resource_key),
+          webViewLink: buildDriveFallbackLink(r.provider_file_id, r.web_view_link),
+        })),
+      },
+    });
+  }
+
   if (pathname === '/api/v1/library/save' && method === 'POST') {
+    const rl = await checkPublicRateLimit(request, env, 'rekfy-lib-save', user.id);
+    if (rl === 'limited') {
+      return json({ error: 'rate_limited' }, 429, { 'Retry-After': '60' });
+    }
+    if (rl === 'error') {
+      return json({ error: 'service_unavailable' }, 503);
+    }
+
     const parsed = await readJsonBody(request);
     if ('error' in parsed) return parsed.error;
     const kind =
@@ -1039,31 +1149,44 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
         kind === 'video'
           ? `INSERT INTO playlist_items (
                owner_user_id, playlist_id, target_kind, video_share_id, share_token, alias, resolved_title
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ) VALUES ($1, $2, $3, $4, NULL, $5, $6)
              ON CONFLICT (playlist_id, video_share_id) WHERE video_share_id IS NOT NULL
              DO UPDATE SET alias = COALESCE(EXCLUDED.alias, playlist_items.alias),
                            resolved_title = EXCLUDED.resolved_title,
-                           share_token = EXCLUDED.share_token
-             RETURNING id, playlist_id, target_kind, share_token, alias, resolved_title, position`
+                           share_token = NULL
+             RETURNING id, playlist_id, target_kind, alias, resolved_title, position`
           : `INSERT INTO playlist_items (
                owner_user_id, playlist_id, target_kind, trail_share_id, share_token, alias, resolved_title
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+             ) VALUES ($1, $2, $3, $4, NULL, $5, $6)
              ON CONFLICT (playlist_id, trail_share_id) WHERE trail_share_id IS NOT NULL
              DO UPDATE SET alias = COALESCE(EXCLUDED.alias, playlist_items.alias),
                            resolved_title = EXCLUDED.resolved_title,
-                           share_token = EXCLUDED.share_token
-             RETURNING id, playlist_id, target_kind, share_token, alias, resolved_title, position`;
+                           share_token = NULL
+             RETURNING id, playlist_id, target_kind, alias, resolved_title, position`;
 
-      const saved = await client.query(insertSql, [
-        user.id,
-        playlistId,
-        targetKind,
-        shareId,
-        token,
-        alias,
-        resolvedTitle,
-      ]);
-      return { status: 201 as const, item: saved.rows[0] };
+      const saved = await client.query<{
+        id: string;
+        playlist_id: string;
+        target_kind: 'video_share' | 'trail_share';
+        alias: string | null;
+        resolved_title: string | null;
+        position: number;
+      }>(insertSql, [user.id, playlistId, targetKind, shareId, alias, resolvedTitle]);
+      const row = saved.rows[0];
+      return {
+        status: 201 as const,
+        item: row
+          ? {
+              id: row.id,
+              playlistId: row.playlist_id,
+              targetKind: row.target_kind,
+              alias: row.alias,
+              resolvedTitle: row.resolved_title,
+              position: row.position,
+              shareActive: true,
+            }
+          : null,
+      };
     });
 
     if (outcome.status === 404) return json({ error: 'not_found' }, 404);
@@ -1091,7 +1214,7 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
               SET alias = CASE WHEN $3::boolean THEN $4 ELSE alias END,
                   position = COALESCE($5, position)
             WHERE id = $1 AND playlist_id = $2
-            RETURNING id, playlist_id, target_kind, share_token, alias, resolved_title, position`,
+            RETURNING id, playlist_id, target_kind, alias, resolved_title, position`,
           [itemId, playlistId, hasAlias, alias, position],
         );
         return res.rows[0] ?? null;
@@ -1171,7 +1294,16 @@ export default {
     const { pathname } = url;
 
     if (pathname.startsWith('/api/')) {
-      return handleApi(request, url, env);
+      try {
+        return await handleApi(request, url, env);
+      } catch (err) {
+        const pgCode =
+          err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+        if (pgCode === '23505') {
+          return json({ error: 'conflict' }, 409);
+        }
+        return json({ error: 'internal_error' }, 500);
+      }
     }
 
     // Viewer share routes (/v/:token and /t/:token): serve SPA shell with noindex/no-store.

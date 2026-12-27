@@ -55,15 +55,13 @@ const DEFAULT_COVER_AVIF = '/blog-covers/cover-default.avif';
 const DEFAULT_COVER_WEBP = '/blog-covers/cover-default.webp';
 const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}${DEFAULT_COVER_WEBP}`;
 
-const ALLOWED_MEDIA_PREFIXES = new Set([
-  'hub',
-  'tic',
-  'myfitpenpal',
-  'festi',
-  'linka',
-  'recipme',
-  'comchef',
-  'rekfy',
+const ALLOWED_MEDIA_PREFIXES = new Set(['rekfy']);
+
+const ALLOWED_MEDIA_CONTENT_TYPES = new Set([
+  'image/avif',
+  'image/webp',
+  'image/png',
+  'image/jpeg',
 ]);
 
 function isProductionEnv(env: BlogEnv): boolean {
@@ -77,7 +75,7 @@ function getAdsenseClientId(env: BlogEnv): string {
 
 function buildBlogCsp(adsenseActive: boolean): string {
   if (adsenseActive) {
-    return "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://adservice.google.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; frame-src https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; connect-src 'self' https://cloudflareinsights.com https://pagead2.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+    return "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://adservice.google.com https://googleads.g.doubleclick.net https://fundingchoicesmessages.google.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; frame-src https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://www.google.com https://fundingchoicesmessages.google.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; connect-src 'self' https://cloudflareinsights.com https://pagead2.googlesyndication.com https://adservice.google.com https://googleads.g.doubleclick.net https://fundingchoicesmessages.google.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
   }
   return "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 }
@@ -1106,7 +1104,9 @@ async function handleBlogIndex(env: BlogEnv, url: URL): Promise<Response> {
     }
   }
 
-  const adHtml = adsenseClientId ? renderAdSlot(adsenseClientId, 'banner') : '';
+  const isUnavailable = upstreamError && !lead;
+  const effectiveAdsenseClientId = isUnavailable ? '' : adsenseClientId;
+  const adHtml = effectiveAdsenseClientId ? renderAdSlot(effectiveAdsenseClientId, 'banner') : '';
   const bodyHtml = `<section class="blog-mast">
     <div class="wrap">
       <p class="blog-mast__eyebrow">Blog Rekfy</p>
@@ -1168,14 +1168,17 @@ async function handleBlogIndex(env: BlogEnv, url: URL): Promise<Response> {
     description:
       'Guias práticos sobre gravação de tela, onboarding de clientes, suporte assíncrono e organização de treinamentos no Google Drive.',
     canonical,
+    robots: isUnavailable ? 'noindex,nofollow' : undefined,
     jsonLdBlocks,
-    adsenseClientId,
+    adsenseClientId: effectiveAdsenseClientId,
     bodyHtml,
   });
 
   return new Response(html, {
-    status: upstreamError && !lead ? 503 : 200,
-    headers: buildPublicHtmlHeaders(env, Boolean(adsenseClientId)),
+    status: isUnavailable ? 503 : 200,
+    headers: isUnavailable
+      ? buildNoindexHtmlHeaders()
+      : buildPublicHtmlHeaders(env, Boolean(effectiveAdsenseClientId)),
   });
 }
 
@@ -1533,12 +1536,20 @@ async function handleMediaProxy(request: Request, env: BlogEnv, url: URL): Promi
     return new Response('Not Found', { status: 404, headers: buildNoindexHtmlHeaders() });
   }
 
+  const rawContentType = upstream.headers.get('Content-Type') ?? '';
+  const mediaType = (rawContentType.split(';')[0] ?? '').trim().toLowerCase();
+  if (!ALLOWED_MEDIA_CONTENT_TYPES.has(mediaType)) {
+    return new Response('Not Found', { status: 404, headers: buildNoindexHtmlHeaders() });
+  }
+
   return new Response(request.method === 'HEAD' ? null : upstream.body, {
     status: 200,
     headers: {
-      'Content-Type': upstream.headers.get('Content-Type') ?? 'application/octet-stream',
+      'Content-Type': mediaType,
       'Cache-Control': 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
+      'X-Frame-Options': 'DENY',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
     },
   });
 }

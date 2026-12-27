@@ -244,6 +244,19 @@ export function App() {
       </Suspense>
     );
   }
+  const savedLibraryMatch = /^\/biblioteca\/assistir\/([^/]+)$/.exec(path);
+  if (savedLibraryMatch) {
+    return (
+      <Suspense fallback={<RouteFallback />}>
+        <ViewerView
+          kind="saved"
+          token={decodeURIComponent(savedLibraryMatch[1] ?? '')}
+          auth={auth}
+          onNavigate={navigate}
+        />
+      </Suspense>
+    );
+  }
 
   // Public landing
   if (path === '/') {

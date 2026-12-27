@@ -105,12 +105,14 @@ describe('Rekfy Worker', () => {
     expect(res.headers.get('Cache-Control')).toBe('private, no-store');
   });
 
-  it('sanitizes returnTo paths against open redirects', () => {
+  it('sanitizes returnTo paths against open redirects and /api loops', () => {
     expect(sanitizeReturnTo('/gravar')).toBe('/gravar');
     expect(sanitizeReturnTo('/t/abc123')).toBe('/t/abc123');
     expect(sanitizeReturnTo('//evil.com')).toBe('/inicio');
     expect(sanitizeReturnTo('https://evil.com/phish')).toBe('/inicio');
     expect(sanitizeReturnTo('javascript:alert(1)')).toBe('/inicio');
+    expect(sanitizeReturnTo('/api')).toBe('/inicio');
+    expect(sanitizeReturnTo('/api/v1/auth/login')).toBe('/inicio');
     expect(sanitizeReturnTo(null)).toBe('/inicio');
   });
 
@@ -120,5 +122,268 @@ describe('Rekfy Worker', () => {
       makeEnv(),
     );
     expect(res.status).toBe(401);
+  });
+
+  it('fails closed with 503 when public share rate limit DB check errors', async () => {
+    const env = makeEnv({
+      __dbRunner: async () => {
+        throw new Error('db_down');
+      },
+    });
+    const res = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/public/videos/nonexistent-token-123456'),
+      env,
+    );
+    expect(res.status).toBe(503);
+    expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+  });
+
+  it('sanitizes malicious webViewLink values on public share responses', async () => {
+    const env = makeEnv({
+      __dbRunner: async (_userId, fn) =>
+        fn({
+          query: vi.fn().mockImplementation((sql: string) => {
+            if (sql.includes('check_public_share_rate_limit')) {
+              return Promise.resolve({ rows: [{ ok: true }], rowCount: 1 });
+            }
+            return Promise.resolve({
+              rows: [
+                {
+                  share_id: '33333333-3333-4333-8333-333333333333',
+                  video_id: '44444444-4444-4444-8444-444444444444',
+                  title: 'Demo',
+                  mime_type: 'video/mp4',
+                  duration_ms: 1000,
+                  provider_file_id: '1AbCdEfGhIjKlMnOp',
+                  resource_key: null,
+                  web_view_link: 'https://evil.example/phish',
+                  access_mode: 'anyone',
+                  publication_state: 'published_anyone',
+                },
+              ],
+              rowCount: 1,
+            });
+          }),
+        }),
+    });
+    const res = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/public/videos/valid-token-1234567890'),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { video: { webViewLink: string } };
+    expect(body.video.webViewLink).toBe('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view');
+  });
+
+  it('rejects non-Drive webViewLink on POST /api/v1/videos', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const env = makeEnv({
+      ACCOUNT_SERVICE: {
+        fetch: vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              authenticated: true,
+              user: { id: userId, email: 'u@example.com', displayName: 'U', emailVerified: true },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      } as unknown as Fetcher,
+    });
+    const res = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/videos', {
+        method: 'POST',
+        headers: {
+          Cookie: `__Host-satortenet_session=${'x'.repeat(40)}`,
+          Origin: 'https://rekfy-staging.example',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          connectionId: '22222222-2222-4222-8222-222222222222',
+          providerFileId: '1AbCdEfGhIjKlMnOp',
+          title: 'Video Teste',
+          webViewLink: 'https://evil.example/fake-drive',
+        }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(400);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('invalid_web_view_link');
+  });
+
+  it('enforces rate limit on POST /api/v1/library/save', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const env = makeEnv({
+      ACCOUNT_SERVICE: {
+        fetch: vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              authenticated: true,
+              user: { id: userId, email: 'u@example.com', displayName: 'U', emailVerified: true },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      } as unknown as Fetcher,
+      __dbRunner: async (_uid, fn) =>
+        fn({
+          query: vi.fn().mockResolvedValue({ rows: [{ ok: false }], rowCount: 1 }),
+        }),
+    });
+    const res = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/library/save', {
+        method: 'POST',
+        headers: {
+          Cookie: `__Host-satortenet_session=${'x'.repeat(40)}`,
+          Origin: 'https://rekfy-staging.example',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ kind: 'video', token: 'a'.repeat(32) }),
+      }),
+      env,
+    );
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBe('60');
+  });
+
+  it('resolves saved library items via authenticated endpoint without raw share_token', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const itemId = '55555555-5555-4555-8555-555555555555';
+    const env = makeEnv({
+      ACCOUNT_SERVICE: {
+        fetch: vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              authenticated: true,
+              user: { id: userId, email: 'u@example.com', displayName: 'U', emailVerified: true },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      } as unknown as Fetcher,
+      __dbRunner: async (_uid, fn) =>
+        fn({
+          query: vi.fn().mockResolvedValue({
+            rows: [
+              {
+                target_kind: 'video_share',
+                share_id: '33333333-3333-4333-8333-333333333333',
+                trail_id: null,
+                trail_title: null,
+                access_mode: 'anyone',
+                video_id: '44444444-4444-4444-8444-444444444444',
+                video_title: 'Aula Salva',
+                mime_type: 'video/mp4',
+                duration_ms: 12000,
+                provider_file_id: '1AbCdEfGhIjKlMnOp',
+                resource_key: null,
+                web_view_link: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view',
+                publication_state: 'published_anyone',
+                video_position: 0,
+              },
+            ],
+            rowCount: 1,
+          }),
+        }),
+    });
+    const res = await worker.fetch(
+      new Request(`https://rekfy-staging.example/api/v1/library/items/${itemId}/resolve`, {
+        headers: { Cookie: `__Host-satortenet_session=${'x'.repeat(40)}` },
+      }),
+      env,
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { kind: string; video: { title: string; webViewLink: string } };
+    expect(body.kind).toBe('video');
+    expect(body.video.title).toBe('Aula Salva');
+    expect(body.video.webViewLink).toBe('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp/view');
+  });
+
+  it('catches unexpected API errors and returns JSON 500 with security headers', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const env = makeEnv({
+      ACCOUNT_SERVICE: {
+        fetch: vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              authenticated: true,
+              user: { id: userId, email: 'u@example.com', displayName: 'U', emailVerified: true },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      } as unknown as Fetcher,
+      __dbRunner: async () => {
+        throw new Error('unexpected_boom');
+      },
+    });
+    const res = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/trails', {
+        headers: { Cookie: `__Host-satortenet_session=${'x'.repeat(40)}` },
+      }),
+      env,
+    );
+    expect(res.status).toBe(500);
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('internal_error');
+  });
+
+  it('returns 409 JSON when Postgres reports unique violation (23505)', async () => {
+    const userId = '11111111-1111-4111-8111-111111111111';
+    const env = makeEnv({
+      ACCOUNT_SERVICE: {
+        fetch: vi.fn().mockResolvedValue(
+          new Response(
+            JSON.stringify({
+              authenticated: true,
+              user: { id: userId, email: 'u@example.com', displayName: 'U', emailVerified: true },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+        ),
+      } as unknown as Fetcher,
+      __dbRunner: async () => {
+        const err = new Error('duplicate') as Error & { code?: string };
+        err.code = '23505';
+        throw err;
+      },
+    });
+    const res = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/trails', {
+        headers: { Cookie: `__Host-satortenet_session=${'x'.repeat(40)}` },
+      }),
+      env,
+    );
+    expect(res.status).toBe(409);
+    const body = (await res.json()) as { error: string };
+    expect(body.error).toBe('conflict');
+  });
+
+  it('handles OIDC callback exchange network failure safely with redirect', async () => {
+    const env = makeEnv({
+      ACCOUNT_SERVICE: {
+        fetch: vi.fn().mockRejectedValue(new Error('network_error')),
+      } as unknown as Fetcher,
+    });
+    const oidc = encodeURIComponent(
+      JSON.stringify({ state: 'state-123', verifier: 'verifier-123', returnTo: '/inicio' }),
+    );
+    const res = await worker.fetch(
+      new Request('https://rekfy-staging.example/api/v1/auth/sso/callback?code=abc&state=state-123', {
+        headers: { Cookie: `__Host-satortenet_rekfy_oidc=${oidc}` },
+      }),
+      env,
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get('Location')).toBe('/?auth=exchange_failed');
+  });
+
+  it('sets noindex header on staging root /', async () => {
+    const res = await worker.fetch(new Request('https://rekfy-staging.example/'), makeEnv());
+    expect(res.status).toBe(200);
+    expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
   });
 });

@@ -96,6 +96,20 @@ function makePainelMock(opts: { adPolicy?: string; titleOverride?: string } = {}
         });
       }
 
+      if (url.pathname === '/api/v1/public/media/rekfy/guia/evil.svg') {
+        return new Response('<svg onload="alert(1)"></svg>', {
+          status: 200,
+          headers: { 'Content-Type': 'image/svg+xml' },
+        });
+      }
+
+      if (url.pathname === '/api/v1/public/media/hub/other/cover.webp') {
+        return new Response(new Uint8Array([1, 2, 3]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/webp' },
+        });
+      }
+
       return new Response('Not Found', { status: 404 });
     }),
   } as unknown as Fetcher;
@@ -153,11 +167,14 @@ describe('Rekfy BBC-style SSR Blog & Media Proxy', () => {
     expect(html).not.toContain('<script>alert(1)</script>');
   });
 
-  it('injects AdSense only when ADSENSE_CLIENT_ID is valid and adPolicy allows it', async () => {
+  it('injects AdSense with updated CSP only when ADSENSE_CLIENT_ID is valid and adPolicy allows it', async () => {
     const resAllowed = await worker.fetch(
       new Request('https://rekfy.satortenet.com/blog/guia-suporte-video-1'),
       makeEnv({ ADSENSE_CLIENT_ID: 'ca-pub-1234567890123456' }),
     );
+    const csp = resAllowed.headers.get('Content-Security-Policy') ?? '';
+    expect(csp).toContain('https://googleads.g.doubleclick.net');
+    expect(csp).toContain('https://fundingchoicesmessages.google.com');
     const htmlAllowed = await resAllowed.text();
     expect(htmlAllowed).toContain('adsbygoogle');
     expect(htmlAllowed).toContain('data-ad-layout="in-article"');
@@ -171,6 +188,24 @@ describe('Rekfy BBC-style SSR Blog & Media Proxy', () => {
     );
     const htmlBlocked = await resBlocked.text();
     expect(htmlBlocked).not.toContain('adsbygoogle');
+  });
+
+  it('returns 503 no-store noindex without AdSense when upstream painel fails on /blog', async () => {
+    const res = await worker.fetch(
+      new Request('https://rekfy.satortenet.com/blog'),
+      makeEnv({
+        ADSENSE_CLIENT_ID: 'ca-pub-1234567890123456',
+        PAINEL_SERVICE: {
+          fetch: vi.fn().mockResolvedValue(new Response('error', { status: 500 })),
+        } as unknown as Fetcher,
+      }),
+    );
+    expect(res.status).toBe(503);
+    expect(res.headers.get('X-Robots-Tag')).toBe('noindex, nofollow');
+    expect(res.headers.get('Cache-Control')).toBe('private, no-store');
+    const html = await res.text();
+    expect(html).not.toContain('adsbygoogle');
+    expect(html).not.toContain('pagead2.googlesyndication.com');
   });
 
   it('returns 404 with noindex for unknown articles', async () => {
@@ -202,7 +237,7 @@ describe('Rekfy BBC-style SSR Blog & Media Proxy', () => {
     expect(await rssRes.text()).toContain('<title>Blog Rekfy</title>');
   });
 
-  it('proxies valid /media/* keys with immutable cache and rejects path traversal', async () => {
+  it('proxies valid /media/rekfy/* images with sandbox CSP and blocks SVG, other prefixes and path traversal', async () => {
     const okRes = await worker.fetch(
       new Request('https://rekfy.satortenet.com/media/rekfy/guia/cover-1600-abc123456789.avif'),
       makeEnv(),
@@ -210,6 +245,20 @@ describe('Rekfy BBC-style SSR Blog & Media Proxy', () => {
     expect(okRes.status).toBe(200);
     expect(okRes.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
     expect(okRes.headers.get('Content-Type')).toBe('image/avif');
+    expect(okRes.headers.get('Content-Security-Policy')).toBe("default-src 'none'; sandbox");
+    expect(okRes.headers.get('X-Frame-Options')).toBe('DENY');
+
+    const svgRes = await worker.fetch(
+      new Request('https://rekfy.satortenet.com/media/rekfy/guia/evil.svg'),
+      makeEnv(),
+    );
+    expect(svgRes.status).toBe(404);
+
+    const otherPrefixRes = await worker.fetch(
+      new Request('https://rekfy.satortenet.com/media/hub/other/cover.webp'),
+      makeEnv(),
+    );
+    expect(otherPrefixRes.status).toBe(404);
 
     const badRes = await worker.fetch(
       new Request('https://rekfy.satortenet.com/media/..%2Fsegredo.avif'),

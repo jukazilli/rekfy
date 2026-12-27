@@ -166,15 +166,11 @@ export function LibraryView({ auth, playlists, onRefresh, onNavigate }: LibraryV
                       </span>
                     </div>
                     <div className="rk-row">
-                      {item.shareToken && item.shareActive && (
+                      {item.shareActive && (
                         <button
                           type="button"
                           className="rk-btn rk-btn--outline"
-                          onClick={() =>
-                            onNavigate(
-                              `/${item.targetKind === 'trail_share' ? 't' : 'v'}/${item.shareToken}`,
-                            )
-                          }
+                          onClick={() => onNavigate(`/biblioteca/assistir/${item.id}`)}
                         >
                           <ExternalLink size={14} aria-hidden="true" />
                           <span>Assistir</span>

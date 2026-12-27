@@ -17,7 +17,7 @@ import { formatClock } from '../utils/format';
 import { ViewerLayout } from '../components/Layout';
 
 interface ViewerViewProps {
-  readonly kind: 'video' | 'trail';
+  readonly kind: 'video' | 'trail' | 'saved';
   readonly token: string;
   readonly auth: AuthState;
   readonly onNavigate: (path: string) => void;
@@ -25,16 +25,24 @@ interface ViewerViewProps {
 
 export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
   const [loading, setLoading] = useState(true);
+  const [resolvedKind, setResolvedKind] = useState<'video' | 'trail'>(
+    kind === 'trail' ? 'trail' : 'video',
+  );
   const [videoData, setVideoData] = useState<PublicVideoPayload | null>(null);
   const [trailData, setTrailData] = useState<PublicTrailPayload | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [iframeNonce, setIframeNonce] = useState(0);
   const [notFound, setNotFound] = useState(false);
-  const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [saveNotice, setSaveNotice] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null,
+  );
   const [saving, setSaving] = useState(false);
 
-  const currentPath = `/${kind === 'trail' ? 't' : 'v'}/${token}`;
+  const currentPath =
+    kind === 'saved'
+      ? `/biblioteca/assistir/${token}`
+      : `/${kind === 'trail' ? 't' : 'v'}/${token}`;
 
   useEffect(() => {
     let active = true;
@@ -43,15 +51,31 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
     setVideoData(null);
     setTrailData(null);
     setActiveIndex(0);
+    setSaveNotice(null);
 
     const load = async () => {
       try {
-        if (kind === 'video') {
+        if (kind === 'saved') {
+          const resolved = await rekfyApi.resolveSavedLibraryItem(token);
+          if (!active) return;
+          setResolvedKind(resolved.kind);
+          if (resolved.kind === 'video') {
+            setVideoData(resolved.video);
+          } else {
+            setTrailData(resolved.trail);
+          }
+        } else if (kind === 'video') {
           const { video } = await rekfyApi.getPublicVideo(token);
-          if (active) setVideoData(video);
+          if (active) {
+            setResolvedKind('video');
+            setVideoData(video);
+          }
         } else {
           const { trail } = await rekfyApi.getPublicTrail(token);
-          if (active) setTrailData(trail);
+          if (active) {
+            setResolvedKind('trail');
+            setTrailData(trail);
+          }
         }
       } catch {
         if (active) setNotFound(true);
@@ -65,22 +89,30 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
     };
   }, [kind, token]);
 
+  const effectiveKind = kind === 'saved' ? resolvedKind : kind;
+
   const handleSave = async () => {
+    if (kind === 'saved') return;
     if (!auth.authenticated) {
       window.location.href = rekfyApi.loginUrl(currentPath);
       return;
     }
     setSaving(true);
-    setSaveMsg(null);
+    setSaveNotice(null);
     try {
       await rekfyApi.saveToLibrary({ kind, token });
-      setSaveMsg(
-        kind === 'trail'
-          ? 'Trilha salva na sua biblioteca pessoal.'
-          : 'Vídeo salvo na sua biblioteca pessoal.',
-      );
+      setSaveNotice({
+        kind: 'success',
+        text:
+          kind === 'trail'
+            ? 'Trilha salva na sua biblioteca pessoal.'
+            : 'Vídeo salvo na sua biblioteca pessoal.',
+      });
     } catch (err) {
-      setSaveMsg(err instanceof Error ? err.message : 'Não foi possível salvar referência.');
+      setSaveNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Não foi possível salvar referência.',
+      });
     } finally {
       setSaving(false);
     }
@@ -88,17 +120,25 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
 
   const lessons = trailData?.videos ?? [];
   const activeLesson = lessons[activeIndex] ?? null;
-  const currentEmbedUrl = kind === 'video' ? videoData?.embedUrl : activeLesson?.embedUrl;
-  const currentFallbackUrl = kind === 'video' ? videoData?.webViewLink : activeLesson?.webViewLink;
-  const currentTitle = kind === 'video' ? videoData?.title : activeLesson?.title;
-  const isRestricted = (kind === 'video' ? videoData?.accessMode : trailData?.accessMode) === 'restricted';
+  const currentEmbedUrl = effectiveKind === 'video' ? videoData?.embedUrl : activeLesson?.embedUrl;
+  const currentFallbackUrl =
+    effectiveKind === 'video' ? videoData?.webViewLink : activeLesson?.webViewLink;
+  const currentTitle = effectiveKind === 'video' ? videoData?.title : activeLesson?.title;
+  const isRestricted =
+    (effectiveKind === 'video' ? videoData?.accessMode : trailData?.accessMode) === 'restricted';
 
   return (
     <ViewerLayout
       auth={auth}
-      saveLabel={kind === 'trail' ? 'Salvar trilha' : 'Salvar vídeo'}
+      saveLabel={
+        kind === 'saved'
+          ? 'Salvo na biblioteca'
+          : effectiveKind === 'trail'
+            ? 'Salvar trilha'
+            : 'Salvar vídeo'
+      }
       saving={saving}
-      saveDisabled={loading || notFound}
+      saveDisabled={kind === 'saved' || loading || notFound}
       currentPath={currentPath}
       onSave={() => void handleSave()}
       onNavigate={onNavigate}
@@ -117,27 +157,30 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
           <button
             type="button"
             className="rk-btn rk-btn--outline"
-            onClick={() => onNavigate('/')}
+            onClick={() => onNavigate(kind === 'saved' ? '/biblioteca' : '/')}
           >
-            Ir para a Rekfy
+            {kind === 'saved' ? 'Voltar para biblioteca' : 'Ir para a Rekfy'}
           </button>
         </div>
       ) : (
         <div className="rk-stack" style={{ gap: 18 }}>
           <div>
             <h1 className="rk-viewer-title">
-              {kind === 'trail' ? trailData?.title : videoData?.title}
+              {effectiveKind === 'trail' ? trailData?.title : videoData?.title}
             </h1>
             <p className="rk-sub">
-              {kind === 'trail'
+              {effectiveKind === 'trail'
                 ? `${lessons.length} aula(s) · Hospedado no Google Drive`
                 : 'Vídeo compartilhado · Hospedado no Google Drive'}
             </p>
           </div>
 
-          {saveMsg && (
-            <div className="rk-alert rk-alert--success" role="status">
-              {saveMsg}
+          {saveNotice && (
+            <div
+              className={`rk-alert ${saveNotice.kind === 'error' ? 'rk-alert--error' : 'rk-alert--success'}`}
+              role="status"
+            >
+              {saveNotice.text}
             </div>
           )}
 
@@ -150,7 +193,7 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
 
           <div
             className={`rk-player-layout ${
-              expanded || kind === 'video' ? 'rk-player-layout--expanded' : ''
+              expanded || effectiveKind === 'video' ? 'rk-player-layout--expanded' : ''
             }`}
           >
             <div className="rk-stack">
@@ -172,7 +215,7 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
               <div className="rk-between">
                 <div>
                   <h2 style={{ fontSize: 18 }}>{currentTitle}</h2>
-                  {kind === 'trail' && lessons.length > 0 && (
+                  {effectiveKind === 'trail' && lessons.length > 0 && (
                     <p className="rk-sub">
                       Aula {activeIndex + 1} de {lessons.length}
                       {activeLesson?.durationMs ? ` · ${formatClock(activeLesson.durationMs)}` : ''}
@@ -202,7 +245,7 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
                       <span>Abrir no Google Drive</span>
                     </a>
                   )}
-                  {kind === 'trail' && lessons.length > 1 && (
+                  {effectiveKind === 'trail' && lessons.length > 1 && (
                     <button
                       type="button"
                       className="rk-icon-btn"
@@ -215,7 +258,7 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
                 </div>
               </div>
 
-              {kind === 'trail' && lessons.length > 1 && (
+              {effectiveKind === 'trail' && lessons.length > 1 && (
                 <div className="rk-between">
                   <button
                     type="button"
@@ -245,7 +288,7 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
               </p>
             </div>
 
-            {kind === 'trail' && !expanded && (
+            {effectiveKind === 'trail' && !expanded && (
               <aside className="rk-lesson-list" aria-label="Aulas nesta trilha">
                 <div className="rk-lesson-head">
                   <strong>Nesta trilha</strong>

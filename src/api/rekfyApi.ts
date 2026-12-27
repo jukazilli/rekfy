@@ -88,7 +88,6 @@ export interface PlaylistItemRecord {
   readonly id: string;
   readonly playlistId: string;
   readonly targetKind: 'video_share' | 'trail_share';
-  readonly shareToken: string | null;
   readonly alias: string | null;
   readonly resolvedTitle: string | null;
   readonly position: number;
@@ -222,6 +221,11 @@ export const rekfyApi = {
     apiJson<{ trail: PublicTrailPayload }>(`/api/v1/public/trails/${encodeURIComponent(token)}`),
 
   getLibrary: () => apiJson<{ playlists: LibraryPlaylist[] }>('/api/v1/library'),
+  resolveSavedLibraryItem: (itemId: string) =>
+    apiJson<
+      | { kind: 'video'; video: PublicVideoPayload }
+      | { kind: 'trail'; trail: PublicTrailPayload }
+    >(`/api/v1/library/items/${encodeURIComponent(itemId)}/resolve`),
   saveToLibrary: (payload: {
     kind: 'video' | 'trail';
     token: string;

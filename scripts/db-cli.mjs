@@ -50,7 +50,7 @@ function safeHostSummary(connStr) {
 }
 
 function sha256Hex(text) {
-  return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
+  return crypto.createHash('sha256').update(text.replace(/\r\n/g, '\n'), 'utf8').digest('hex');
 }
 
 function listMigrationFiles() {
@@ -308,6 +308,60 @@ async function runVerifyRls(client) {
       rl1 === true && rl2 === true && rl3 === false,
       `results=${rl1},${rl2},${rl3}`,
     );
+
+    // 9. Saved playlist items are isolated per user and resolve active state without raw share_token.
+    await client.query('RESET ROLE');
+    const tokenSaved = 'c'.repeat(43);
+    const savedShareId = (
+      await client.query(
+        `INSERT INTO video_shares (owner_user_id, video_id, token_digest, access_mode, status)
+         VALUES ($1, $2, $3, 'anyone', 'active') RETURNING id`,
+        [userA, videoAPub, tokenSaved],
+      )
+    ).rows[0].id;
+    const plB = (
+      await client.query(
+        `INSERT INTO playlists (owner_user_id, title) VALUES ($1, 'Playlist B') RETURNING id`,
+        [userB],
+      )
+    ).rows[0].id;
+    const itemB = (
+      await client.query(
+        `INSERT INTO playlist_items (owner_user_id, playlist_id, target_kind, video_share_id, share_token, resolved_title)
+         VALUES ($1, $2, 'video_share', $3, NULL, 'Video Publicado') RETURNING id`,
+        [userB, plB, savedShareId],
+      )
+    ).rows[0].id;
+
+    await client.query('SET LOCAL ROLE rekfy_app');
+    await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [userB]);
+    const listBActive = await client.query('SELECT id, share_active FROM list_user_playlist_items()');
+    const resolveBActive = await client.query('SELECT * FROM resolve_saved_playlist_item($1)', [itemB]);
+
+    await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [userA]);
+    const listA = await client.query('SELECT id, share_active FROM list_user_playlist_items()');
+    const resolveA = await client.query('SELECT * FROM resolve_saved_playlist_item($1)', [itemB]);
+
+    await client.query('RESET ROLE');
+    await client.query("UPDATE video_shares SET status = 'revoked', revoked_at = now() WHERE id = $1", [savedShareId]);
+
+    await client.query('SET LOCAL ROLE rekfy_app');
+    await client.query(`SELECT set_config('app.current_user_id', $1, true)`, [userB]);
+    const listBRevoked = await client.query('SELECT id, share_active FROM list_user_playlist_items()');
+    const resolveBRevoked = await client.query('SELECT * FROM resolve_saved_playlist_item($1)', [itemB]);
+
+    assertCheck(
+      'saved_playlist_items_isolated_and_active_check',
+      listBActive.rows.length === 1 &&
+        listBActive.rows[0].share_active === true &&
+        resolveBActive.rows.length === 1 &&
+        listA.rows.length === 0 &&
+        resolveA.rows.length === 0 &&
+        listBRevoked.rows.length === 1 &&
+        listBRevoked.rows[0].share_active === false &&
+        resolveBRevoked.rows.length === 0,
+      `bAct=${listBActive.rows.length}/${listBActive.rows[0]?.share_active}, resBAct=${resolveBActive.rows.length}, a=${listA.rows.length}/${resolveA.rows.length}, bRev=${listBRevoked.rows.length}/${listBRevoked.rows[0]?.share_active}, resBRev=${resolveBRevoked.rows.length}`,
+    );
   } finally {
     await client.query('ROLLBACK');
   }
@@ -328,7 +382,7 @@ async function main() {
   console.log(`Neon target: ${safeHostSummary(connStr)}`);
   const client = new Client({
     connectionString: connStr,
-    ssl: { rejectUnauthorized: false },
+    ssl: true,
     connectionTimeoutMillis: 10000,
   });
   await client.connect();
