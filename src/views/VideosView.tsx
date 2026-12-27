@@ -52,6 +52,10 @@ export function VideosView({
   const [notice, setNotice] = useState<{ kind: 'info' | 'success' | 'warn' | 'error'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [query, setQuery] = useState('');
+  const [trailFilter, setTrailFilter] = useState<string>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'published' | 'private' | 'unavailable'>('all');
+
   const [renameTarget, setRenameTarget] = useState<VideoRecord | null>(null);
   const [renameValue, setRenameValue] = useState('');
 
@@ -245,6 +249,24 @@ export function VideosView({
     );
   }
 
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredVideos = videos.filter((v) => {
+    if (normalizedQuery && !v.title.toLowerCase().includes(normalizedQuery)) return false;
+    if (trailFilter === 'unassigned' && v.trail_id !== null) return false;
+    if (trailFilter !== 'all' && trailFilter !== 'unassigned' && v.trail_id !== trailFilter) {
+      return false;
+    }
+    if (statusFilter === 'published' && !v.has_active_share) return false;
+    if (
+      statusFilter === 'private' &&
+      (v.has_active_share || v.publication_state === 'unavailable')
+    ) {
+      return false;
+    }
+    if (statusFilter === 'unavailable' && v.publication_state !== 'unavailable') return false;
+    return true;
+  });
+
   return (
     <div className="rk-stack">
       <div className="rk-page-head" style={{ marginBottom: 4 }}>
@@ -261,6 +283,49 @@ export function VideosView({
           <span>Gravar tela</span>
         </button>
       </div>
+
+      {videos.length > 0 && (
+        <div className="rk-row">
+          <input
+            className="rk-input"
+            type="search"
+            style={{ flex: '1 1 220px', minWidth: 180 }}
+            placeholder="Buscar vídeo..."
+            aria-label="Buscar vídeo"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <select
+            className="rk-select"
+            style={{ flex: '0 1 220px', minWidth: 160 }}
+            aria-label="Filtrar por trilha"
+            value={trailFilter}
+            onChange={(e) => setTrailFilter(e.target.value)}
+          >
+            <option value="all">Todas as trilhas</option>
+            <option value="unassigned">Sem trilha</option>
+            {trails.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.title}
+              </option>
+            ))}
+          </select>
+          <select
+            className="rk-select"
+            style={{ flex: '0 1 180px', minWidth: 150 }}
+            aria-label="Filtrar por status"
+            value={statusFilter}
+            onChange={(e) =>
+              setStatusFilter(e.target.value as 'all' | 'published' | 'private' | 'unavailable')
+            }
+          >
+            <option value="all">Todos os status</option>
+            <option value="published">Publicados</option>
+            <option value="private">Privados</option>
+            <option value="unavailable">Indisponíveis</option>
+          </select>
+        </div>
+      )}
 
       {notice && (
         <div
@@ -291,16 +356,36 @@ export function VideosView({
             Gravar primeiro vídeo
           </button>
         </div>
+      ) : filteredVideos.length === 0 ? (
+        <div className="rk-empty">
+          <Film size={28} aria-hidden="true" />
+          <p>Nenhum vídeo encontrado para os filtros selecionados.</p>
+          <button
+            type="button"
+            className="rk-btn rk-btn--outline"
+            onClick={() => {
+              setQuery('');
+              setTrailFilter('all');
+              setStatusFilter('all');
+            }}
+          >
+            Limpar filtros
+          </button>
+        </div>
       ) : (
         <div className="rk-list">
-          {videos.map((v, i) => (
+          {filteredVideos.map((v, i) => (
             <div key={v.id} className="rk-list-row">
               <span className="rk-small-muted">{i + 1}</span>
               <div className="rk-list-meta">
                 <strong>{v.title}</strong>
                 <span className="rk-small-muted">
                   {formatClock(v.duration_ms)} · {trailName(v.trail_id)} ·{' '}
-                  {v.has_active_share ? 'Publicado' : 'Privado'}
+                  {v.publication_state === 'unavailable'
+                    ? 'Indisponível'
+                    : v.has_active_share
+                      ? 'Publicado'
+                      : 'Privado'}
                 </span>
               </div>
               <div className="rk-row">

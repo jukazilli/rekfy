@@ -245,6 +245,28 @@ function renderMarkdownWithToc(
       continue;
     }
 
+    // Fenced code block
+    if (/^```/.test(line)) {
+      i += 1;
+      const codeLines: string[] = [];
+      while (i < lines.length && !/^```/.test((lines[i] ?? '').trim())) {
+        codeLines.push(lines[i] ?? '');
+        i += 1;
+      }
+      if (i < lines.length && /^```/.test((lines[i] ?? '').trim())) {
+        i += 1;
+      }
+      blocks.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^(-{3,}|\*{3,})$/.test(line)) {
+      blocks.push('<hr />');
+      i += 1;
+      continue;
+    }
+
     // Markdown table
     if (
       line.startsWith('|') &&
@@ -337,6 +359,8 @@ function renderMarkdownWithToc(
       const cur = (lines[i] ?? '').trim();
       if (
         cur === '' ||
+        /^```/.test(cur) ||
+        /^(-{3,}|\*{3,})$/.test(cur) ||
         /^#{1,3}\s+/.test(cur) ||
         /^[-*]\s+/.test(cur) ||
         /^\d+\.\s+/.test(cur) ||
@@ -652,6 +676,17 @@ a { color: var(--accent-ink); }
 .prose code {
   background: var(--surface); padding: 2px 6px; border-radius: 6px;
   font-size: 0.9em; border: 1px solid var(--line);
+}
+.prose pre {
+  margin: 22px 0; padding: 16px 18px; border-radius: 12px;
+  background: #0B1320; color: #E2E8F0; overflow-x: auto;
+  font-size: 13px; line-height: 1.6; border: 1px solid rgba(191, 216, 248, 0.16);
+}
+.prose pre code {
+  background: transparent; border: 0; padding: 0; color: inherit; font-size: inherit;
+}
+.prose hr {
+  border: 0; border-top: 1px solid var(--line); margin: 32px 0;
 }
 .table-wrap { overflow-x: auto; margin: 22px 0; }
 .prose table { width: 100%; border-collapse: collapse; font-size: 14px; }

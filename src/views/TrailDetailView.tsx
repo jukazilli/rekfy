@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
+  Archive,
+  ArchiveRestore,
   ArrowDown,
   ArrowLeft,
   ArrowUp,
@@ -7,6 +9,7 @@ import {
   CircleDot,
   Copy,
   ExternalLink,
+  FolderInput,
   Pencil,
   RefreshCw,
   Share2,
@@ -22,8 +25,10 @@ import {
   checkDriveFolderStatus,
   deleteEmptyDriveFolder,
   getActiveAccessToken,
+  moveDriveFile,
   publishDriveFile,
   renameDriveItem,
+  type DriveFolder,
 } from '../drive';
 import { formatClock } from '../utils/format';
 import type { DriveSessionContext } from '../types/driveSession';
@@ -31,7 +36,9 @@ import { Modal } from '../components/Modal';
 
 interface TrailDetailViewProps {
   readonly trail: TrailRecord | undefined;
+  readonly trails: readonly TrailRecord[];
   readonly videos: readonly VideoRecord[];
+  readonly driveUnassigned: DriveFolder | null;
   readonly onConnectDrive: () => Promise<DriveSessionContext | null>;
   readonly onDataChanged: () => Promise<void>;
   readonly onRecordInTrail: (trailId: string) => void;
@@ -40,7 +47,9 @@ interface TrailDetailViewProps {
 
 export function TrailDetailView({
   trail,
+  trails,
   videos,
+  driveUnassigned,
   onConnectDrive,
   onDataChanged,
   onRecordInTrail,
@@ -64,7 +73,14 @@ export function TrailDetailView({
   const [renameOpen, setRenameOpen] = useState(false);
   const [renameVal, setRenameVal] = useState('');
 
+  const [archiveOpen, setArchiveOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [moveFilesOnDelete, setMoveFilesOnDelete] = useState(false);
+
+  const [lessonRenameTarget, setLessonRenameTarget] = useState<VideoRecord | null>(null);
+  const [lessonRenameVal, setLessonRenameVal] = useState('');
+  const [lessonMoveTarget, setLessonMoveTarget] = useState<VideoRecord | null>(null);
+  const [lessonMoveDestId, setLessonMoveDestId] = useState('');
 
   if (!trail) {
     return (
@@ -81,11 +97,21 @@ export function TrailDetailView({
     .filter((v) => v.trail_id === trail.id)
     .sort((a, b) => a.position - b.position);
 
-  const ensureDriveToken = async (): Promise<string | null> => {
+  const ensureDriveSession = async (
+    requireUnassigned = false,
+  ): Promise<{ accessToken: string; unassignedFolderId: string | null } | null> => {
     const existing = getActiveAccessToken();
-    if (existing) return existing;
+    if (existing && (!requireUnassigned || driveUnassigned?.id)) {
+      return { accessToken: existing, unassignedFolderId: driveUnassigned?.id ?? null };
+    }
     const ctx = await onConnectDrive();
-    return ctx ? ctx.accessToken : null;
+    if (!ctx) return null;
+    return { accessToken: ctx.accessToken, unassignedFolderId: ctx.unassignedFolder.id };
+  };
+
+  const ensureDriveToken = async (): Promise<string | null> => {
+    const session = await ensureDriveSession(false);
+    return session ? session.accessToken : null;
   };
 
   const handleReorder = async (index: number, delta: -1 | 1) => {
@@ -118,23 +144,43 @@ export function TrailDetailView({
         return;
       }
       const status = await checkDriveFolderStatus(token, trail.folder_id);
+      let folderMessage = '';
       if (!status.exists) {
-        setNotice({
-          kind: 'warn',
-          text: status.trashed
-            ? 'Esta pasta foi movida para a lixeira no Google Drive. Nenhuma pasta foi recriada automaticamente.'
-            : 'Esta pasta não foi encontrada no Google Drive.',
-        });
+        folderMessage = status.trashed
+          ? 'Pasta da trilha movida para a lixeira no Drive (nada foi recriado).'
+          : 'Pasta da trilha não encontrada no Google Drive.';
       } else if (status.name && status.name !== trail.title) {
         await rekfyApi.updateTrail(trail.id, { title: status.name });
-        await onDataChanged();
-        setNotice({
-          kind: 'info',
-          text: `Pasta renomeada externamente para "${status.name}". Título sincronizado.`,
-        });
+        folderMessage = `Pasta renomeada externamente para "${status.name}" e sincronizada.`;
       } else {
-        setNotice({ kind: 'success', text: 'Pasta sincronizada com o Google Drive.' });
+        folderMessage = 'Pasta sincronizada com o Google Drive.';
       }
+
+      let missingCount = 0;
+      let restoredCount = 0;
+      for (const vid of trailVideos) {
+        const vStatus = await checkDriveFolderStatus(token, vid.provider_file_id);
+        if (!vStatus.exists && vid.publication_state !== 'unavailable') {
+          await rekfyApi.updateVideo(vid.id, { publicationState: 'unavailable' });
+          missingCount += 1;
+        } else if (vStatus.exists && vStatus.name && vid.publication_state === 'unavailable') {
+          await rekfyApi.updateVideo(vid.id, { publicationState: 'private' });
+          restoredCount += 1;
+        }
+      }
+
+      await onDataChanged();
+      const extraParts: string[] = [];
+      if (missingCount > 0) extraParts.push(`${missingCount} aula(s) indisponível(is)`);
+      if (restoredCount > 0) extraParts.push(`${restoredCount} aula(s) restaurada(s)`);
+      const hasWarn = !status.exists || missingCount > 0;
+      setNotice({
+        kind: hasWarn ? 'warn' : restoredCount > 0 ? 'info' : 'success',
+        text:
+          extraParts.length > 0
+            ? `${folderMessage} Aulas verificadas (${trailVideos.length}): ${extraParts.join(', ')}.`
+            : `${folderMessage} ${trailVideos.length} aula(s) verificada(s) sem divergências.`,
+      });
     } catch (err) {
       setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao verificar pasta.' });
     } finally {
@@ -275,6 +321,87 @@ export function TrailDetailView({
     }
   };
 
+  const handleToggleArchive = async (targetStatus: 'archived' | 'active') => {
+    setBusy(true);
+    try {
+      await rekfyApi.updateTrail(trail.id, { status: targetStatus });
+      setArchiveOpen(false);
+      await onDataChanged();
+      setNotice({
+        kind: 'info',
+        text:
+          targetStatus === 'archived'
+            ? 'Trilha arquivada e link público revogado. Nenhum arquivo foi apagado do Drive.'
+            : 'Trilha reativada. Você pode compartilhá-la novamente quando desejar.',
+      });
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Falha ao atualizar status da trilha.',
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRenameLesson = async () => {
+    const clean = lessonRenameVal.trim();
+    if (!lessonRenameTarget || !clean) return;
+    setBusy(true);
+    try {
+      const token = await ensureDriveToken();
+      if (!token) {
+        setNotice({
+          kind: 'warn',
+          text: 'Autorização do Google Drive necessária para renomear a aula.',
+        });
+        return;
+      }
+      await renameDriveItem(token, lessonRenameTarget.provider_file_id, clean);
+      await rekfyApi.updateVideo(lessonRenameTarget.id, { title: clean });
+      await onDataChanged();
+      setLessonRenameTarget(null);
+      setNotice({ kind: 'success', text: 'Aula renomeada no Drive e na Rekfy.' });
+    } catch (err) {
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao renomear aula.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleMoveLesson = async () => {
+    if (!lessonMoveTarget) return;
+    setBusy(true);
+    try {
+      const destTrail = trails.find((t) => t.id === lessonMoveDestId) ?? null;
+      const session = await ensureDriveSession(!destTrail);
+      if (!session) {
+        setNotice({
+          kind: 'warn',
+          text: 'Autorização do Google Drive necessária para mover a aula.',
+        });
+        return;
+      }
+      const addParent = destTrail?.folder_id ?? session.unassignedFolderId;
+      if (!addParent) {
+        setNotice({
+          kind: 'warn',
+          text: 'Não foi possível localizar a pasta de destino no Google Drive.',
+        });
+        return;
+      }
+      await moveDriveFile(session.accessToken, lessonMoveTarget.provider_file_id, addParent, trail.folder_id);
+      await rekfyApi.updateVideo(lessonMoveTarget.id, { trailId: destTrail?.id ?? null });
+      await onDataChanged();
+      setLessonMoveTarget(null);
+      setNotice({ kind: 'success', text: 'Aula movida sem duplicação.' });
+    } catch (err) {
+      setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao mover aula.' });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleDeleteTrail = async () => {
     setBusy(true);
     try {
@@ -282,6 +409,24 @@ export function TrailDetailView({
         const token = getActiveAccessToken();
         if (token) {
           await deleteEmptyDriveFolder(token, trail.folder_id).catch(() => {});
+        }
+      } else if (moveFilesOnDelete) {
+        const session = await ensureDriveSession(true);
+        if (!session || !session.unassignedFolderId) {
+          setNotice({
+            kind: 'warn',
+            text: 'Autorização do Google Drive necessária para mover os arquivos para Sem trilha.',
+          });
+          setBusy(false);
+          return;
+        }
+        for (const vid of trailVideos) {
+          await moveDriveFile(
+            session.accessToken,
+            vid.provider_file_id,
+            session.unassignedFolderId,
+            trail.folder_id,
+          );
         }
       }
       await rekfyApi.deleteTrail(trail.id);
@@ -311,19 +456,54 @@ export function TrailDetailView({
         <div>
           <h1>{trail.title}</h1>
           <p className="rk-sub">
-            {trailVideos.length} vídeos · {trail.has_active_share ? 'Publicada' : 'Privada'}
+            {trailVideos.length} vídeos ·{' '}
+            {trail.status === 'archived'
+              ? 'Arquivada'
+              : trail.has_active_share
+                ? 'Publicada'
+                : 'Privada'}
           </p>
         </div>
-        <button
-          type="button"
-          className="rk-btn rk-btn--primary"
-          disabled={trailVideos.length === 0}
-          onClick={handleOpenShareModal}
-        >
-          <Share2 size={15} aria-hidden="true" />
-          <span>Compartilhar trilha</span>
-        </button>
+        <div className="rk-row">
+          {trail.status === 'archived' ? (
+            <button
+              type="button"
+              className="rk-btn rk-btn--outline"
+              disabled={busy}
+              onClick={() => void handleToggleArchive('active')}
+            >
+              <ArchiveRestore size={15} aria-hidden="true" />
+              <span>Reativar trilha</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="rk-btn rk-btn--outline"
+              disabled={busy}
+              onClick={() => setArchiveOpen(true)}
+            >
+              <Archive size={15} aria-hidden="true" />
+              <span>Arquivar</span>
+            </button>
+          )}
+          <button
+            type="button"
+            className="rk-btn rk-btn--primary"
+            disabled={trailVideos.length === 0 || trail.status === 'archived'}
+            onClick={handleOpenShareModal}
+          >
+            <Share2 size={15} aria-hidden="true" />
+            <span>Compartilhar trilha</span>
+          </button>
+        </div>
       </div>
+
+      {trail.status === 'archived' && (
+        <div className="rk-alert rk-alert--info" role="status">
+          Esta trilha está arquivada e não possui link público ativo. Seus vídeos continuam
+          preservados no Google Drive.
+        </div>
+      )}
 
       {notice && (
         <div
@@ -418,10 +598,46 @@ export function TrailDetailView({
                     ? 'Público (link)'
                     : v.publication_state === 'published_restricted'
                       ? 'Restrito'
-                      : 'Privado'}
+                      : v.publication_state === 'unavailable'
+                        ? 'Indisponível no Drive'
+                        : 'Privado'}
                 </span>
               </div>
               <div className="rk-row">
+                {v.web_view_link && (
+                  <a
+                    className="rk-icon-btn"
+                    href={v.web_view_link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label="Abrir no Google Drive"
+                    title="Abrir no Google Drive"
+                  >
+                    <ExternalLink size={15} aria-hidden="true" />
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className="rk-icon-btn"
+                  aria-label="Renomear aula"
+                  onClick={() => {
+                    setLessonRenameTarget(v);
+                    setLessonRenameVal(v.title);
+                  }}
+                >
+                  <Pencil size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="rk-icon-btn"
+                  aria-label="Mover aula"
+                  onClick={() => {
+                    setLessonMoveTarget(v);
+                    setLessonMoveDestId('');
+                  }}
+                >
+                  <FolderInput size={15} aria-hidden="true" />
+                </button>
                 <button
                   type="button"
                   className="rk-icon-btn"
@@ -595,13 +811,122 @@ export function TrailDetailView({
         </Modal>
       )}
 
+      {archiveOpen && (
+        <Modal
+          title="Arquivar trilha?"
+          onClose={() => setArchiveOpen(false)}
+          footer={
+            <>
+              <button type="button" className="rk-btn rk-btn--outline" onClick={() => setArchiveOpen(false)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="rk-btn rk-btn--primary"
+                disabled={busy}
+                onClick={() => void handleToggleArchive('archived')}
+              >
+                Confirmar arquivamento
+              </button>
+            </>
+          }
+        >
+          <p className="rk-sub">
+            Arquivar revoga imediatamente o link público da trilha sem apagar vídeos ou pastas no
+            Google Drive.
+          </p>
+        </Modal>
+      )}
+
+      {lessonRenameTarget && (
+        <Modal
+          title="Renomear aula"
+          onClose={() => setLessonRenameTarget(null)}
+          footer={
+            <>
+              <button type="button" className="rk-btn rk-btn--outline" onClick={() => setLessonRenameTarget(null)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="rk-btn rk-btn--primary"
+                disabled={busy || !lessonRenameVal.trim()}
+                onClick={() => void handleRenameLesson()}
+              >
+                Salvar
+              </button>
+            </>
+          }
+        >
+          <label className="rk-field">
+            <span>Novo título</span>
+            <input
+              className="rk-input"
+              value={lessonRenameVal}
+              onChange={(e) => setLessonRenameVal(e.target.value)}
+            />
+          </label>
+        </Modal>
+      )}
+
+      {lessonMoveTarget && (
+        <Modal
+          title="Mover aula"
+          onClose={() => setLessonMoveTarget(null)}
+          footer={
+            <>
+              <button type="button" className="rk-btn rk-btn--outline" onClick={() => setLessonMoveTarget(null)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="rk-btn rk-btn--primary"
+                disabled={busy}
+                onClick={() => void handleMoveLesson()}
+              >
+                Mover
+              </button>
+            </>
+          }
+        >
+          <label className="rk-field">
+            <span>Trilha de destino</span>
+            <select
+              className="rk-select"
+              value={lessonMoveDestId}
+              onChange={(e) => setLessonMoveDestId(e.target.value)}
+            >
+              <option value="">Sem trilha</option>
+              {trails
+                .filter((t) => t.id !== trail.id && t.status === 'active')
+                .map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.title}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <p className="rk-sub">O arquivo será movido no Google Drive sem duplicação.</p>
+        </Modal>
+      )}
+
       {deleteOpen && (
         <Modal
           title="Excluir trilha?"
-          onClose={() => setDeleteOpen(false)}
+          onClose={() => {
+            setDeleteOpen(false);
+            setMoveFilesOnDelete(false);
+          }}
           footer={
             <>
-              <button type="button" className="rk-btn rk-btn--outline" onClick={() => setDeleteOpen(false)}>
+              <button
+                type="button"
+                className="rk-btn rk-btn--outline"
+                onClick={() => {
+                  setDeleteOpen(false);
+                  setMoveFilesOnDelete(false);
+                }}
+              >
                 Cancelar
               </button>
               <button type="button" className="rk-btn rk-btn--danger" disabled={busy} onClick={() => void handleDeleteTrail()}>
@@ -610,11 +935,32 @@ export function TrailDetailView({
             </>
           }
         >
-          <p className="rk-sub">
-            {trailVideos.length > 0
-              ? 'Os vídeos desta trilha serão movidos para "Sem trilha" na Rekfy. Nenhum arquivo será apagado do Google Drive.'
-              : 'A trilha está vazia. Sua referência será removida e a pasta vazia será enviada à lixeira do Drive se conectado.'}
-          </p>
+          {trailVideos.length > 0 ? (
+            <div className="rk-stack">
+              <p className="rk-sub">
+                Nenhum arquivo será apagado do Google Drive. Sem a opção abaixo, os vídeos ficam
+                desvinculados para &ldquo;Sem trilha&rdquo; na Rekfy mantendo a pasta original no
+                Drive.
+              </p>
+              <label className="rk-row" style={{ cursor: 'pointer', alignItems: 'flex-start' }}>
+                <input
+                  type="checkbox"
+                  checked={moveFilesOnDelete}
+                  onChange={(e) => setMoveFilesOnDelete(e.target.checked)}
+                  style={{ marginTop: 3 }}
+                />
+                <span style={{ fontSize: 13 }}>
+                  Mover também os arquivos para <strong>Meu Drive / Rekfy / Sem trilha</strong> no
+                  Google Drive
+                </span>
+              </label>
+            </div>
+          ) : (
+            <p className="rk-sub">
+              A trilha está vazia. Sua referência será removida e a pasta vazia será enviada à
+              lixeira do Drive se conectado.
+            </p>
+          )}
         </Modal>
       )}
     </div>

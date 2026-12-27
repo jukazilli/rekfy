@@ -62,6 +62,12 @@ function makePainelMock(opts: { adPolicy?: string; titleOverride?: string } = {}
                 '## Boas práticas finais',
                 '- Revise o áudio antes de enviar',
                 '- Use contagem regressiva de 5 segundos',
+                '',
+                '---',
+                '',
+                '```bash',
+                'echo "<script>alert(1)</script>"',
+                '```',
               ].join('\n'),
               faqItems: [
                 {
@@ -161,6 +167,9 @@ describe('Rekfy BBC-style SSR Blog & Media Proxy', () => {
     const html = await res.text();
     expect(html).toContain('class="toc"');
     expect(html).toContain('<table>');
+    expect(html).toContain('<hr />');
+    expect(html).toContain('<pre><code>');
+    expect(html).toContain('echo &quot;&lt;script&gt;alert(1)&lt;/script&gt;&quot;');
     expect(html).toContain('FAQPage');
     expect(html).toContain('Perguntas frequentes');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');

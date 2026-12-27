@@ -1,41 +1,43 @@
-# Plano de execução — aguardando autorização
+# Plano e status de execução — Rekfy
 
-## Gate 0 — Documentação (concluída quando publicada no Git)
-Discovery v1.1 consolidado, decisões de infraestrutura/custódia aprovadas e detalhes de trilhas/UX registrados. **Não autoriza execução.** Sem código importado, sem infra, sem deploy.
+Atualizado em: 27/12/2026
 
-## Gate 1 — PoC técnica (autorizada e executada parcialmente)
-**Resultado 26/12/2026:** [relatório e evidências](poc/RECORDER-POC.md). A comparação do motor passou nos cenários sintéticos de 3 s e 60 s, mixagem, webcam e pausa/retomada. Captura real, 10/30 min, recuperação, compatibilidade e integração OAuth/Drive/player ainda pendentes. Não considerar o gate integralmente concluído. Proposta de arquitetura: núcleo ScreenREC seletivo + Vite próprio; revisão pelo responsável antes de importar para o produto.
-1. Recuperar Contrast e ScreenREC em workspaces isolados, registrar URL, SHA, licença, versão de runtime e lockfile. Snapshots recuperados por API após falha TLS de clone; arquivos obtidos conferidos pelo hash, assets não essenciais omitidos. Build/testes realizados com adaptações locais documentadas. Auditoria de dependências ainda não concluída.
-2. Exercitar ambos com a mesma matriz de testes e registrar evidências, navegador/OS, formato, duração, memória, tamanho e erro observado. Escolher base somente após comparação objetiva. Testes manuais com dados fictícios, nunca telas de clientes.
-3. Validar Drive separadamente (conta pessoal e Workspace de teste autorizadas, sem credenciais no Git ou criação de recursos de produção): OAuth temporário, pasta raiz/trilha, upload direto retomável, publicação por arquivo e player com fallback. O teste prévio informado pelo responsável confirma viabilidade inicial, não substitui teste integrado. Se não houver condições de testar OAuth/playback, registrar bloqueio, não simular sucesso.
-4. Atualizar ADRs e submeter a escolha e limitações ao responsável.
+## Resumo dos Gates
+| Gate | Estado | Detalhe |
+|---|---|---|
+| Gate 0 — Discovery e ADRs | Concluído | Discovery v1.1 e ADRs 0001–0012 publicados. |
+| Gate 1 — PoC técnica | Parcial (pendente validação real longa) | Núcleo ScreenREC seletivo integrado ao app; validação sintética concluída. Gravações reais de 10–30 min em desktop real e conta Google Workspace restritiva seguem pendentes de teste manual. |
+| Gate 2 — Protótipo de UX | Superado pelo MVP real | Protótipo v01 serviu de base; UX real implementada em React/Vite. |
+| Gate 3 — Implementação do MVP | Concluído e publicado | Em produção em `https://rekfy.satortenet.com` (Worker + Static Assets + Hyperdrive + Neon RLS + SSO Satortenet + Google Drive GIS). |
+| Gate 4 — Comercial / Editorial | Em andamento | Landing e Blog editorial estilo BBC SSR ativos em produção com 6 artigos e `ads.txt`. Aguardando expansão editorial e aprovação/acompanhamento oficial do Google AdSense. |
 
-| Teste | Critério mínimo |
-|---|---|
-| Captura | Selecionar aba/janela/tela, negar/cancelar e recuperar sem travar. |
-| Countdown | 5 s depois da permissão; cancelamento não deixa câmera/mic ativos. |
-| Controle | Pausar, retomar, parar pelo navegador ou app, revisar/baixar arquivo válido. |
-| Áudio | Mic, áudio compartilhado quando disponível, ambos; volume inteligível e sem duplicação. |
-| Webcam | Opcional e composição correta; lidar com desconexão/negação. |
-| Qualidade | Texto de ERP legível, vídeo reproduzível, sincronização A/V. Medir em 1/10/30 min como cenários propostos, sem promessa de duração ilimitada. |
-| Resiliência | Falha de codec, ausência de dispositivo, refresh/fechamento, quota; aviso e recuperação quando tecnicamente possível. |
-| Drive | Retomar upload, falha de rede/quota/consentimento, não perder cópia local. |
-| Link | Playback em visitante sem conta quando autorizado, restrição corporativa, revogação, arquivo apagado e fallback claro. |
-| Trilhas | Criar/renomear pasta, mover arquivo, ordenar sem renomear, retry sem duplicação, reconciliar mudança manual, arquivar sem apagar vídeos. |
-| Publicação | Link de trilha contém apenas vídeos publicados; nenhum compartilhamento involuntário de pasta; bloqueio parcial tratado; novas inclusões privadas até confirmação. |
-| Player | Lista lateral e player grande no desktop; lista abaixo no mobile; seleção de vídeo e navegação por teclado; não prometer detecção de progresso/autoplay sem API do embed. |
+## Histórico de endurecimento e fechamento (27/12/2026)
 
-## Gate 2 — Protótipo navegável e validação de UX (v01 entregue; aguardando aceite)
-Landing editorial, configuração, countdown, gravação, revisão, biblioteca, trilhas do criador, playlists pessoais, compartilhamento e player de vídeo/trilha. Seguir [especificação de UX](UX-FLOWS.md) e apresentar protótipo clicável com estados felizes/tristes, desktop e mobile. Estados de permissão, vazio, erro e confirmação de exclusão. [Protótipo v01 e roteiro de aceite](design/prototypes/rekfy/v01/README.md) entregues; teste de interação em Chromium e revisão visual desktop/mobile realizados. Sem integração real. Aguardar aprovação do responsável; lacunas do Gate 1 permanecem abertas.
+### Bloco 1 — Segurança, Privacidade & Compliance (`1ba3bbf`)
+- `scripts/db-cli.mjs`: normalização LF nos checksums, TLS estrito (`ssl: true`) e check RLS #9 para itens salvos na biblioteca.
+- `db/004_security_compliance.sql`: aplicada no Neon; zerou `playlist_items.share_token`, otimizou `check_public_share_rate_limit` (limpeza probabilística) e adicionou `list_user_playlist_items()` + `resolve_saved_playlist_item(uuid)`.
+- `worker/index.ts`: validação estrita de `webViewLink` (`drive.google.com` / `docs.google.com`) e IDs do Drive; `sanitizeReturnTo` bloqueando `/api/*`; rate limit fail-closed e aplicado em `POST /api/v1/library/save`; rota `GET /api/v1/library/items/:itemId/resolve`; `try/catch` global na API e no OIDC callback.
+- `worker/blog.ts`: proxy `/media/*` restrito ao prefixo `rekfy`, allowlist de imagens (`avif`/`webp`/`png`/`jpeg`) e `Content-Security-Policy: default-src 'none'; sandbox`; `503` sem cache e sem AdSense em falha de upstream; CSP do AdSense atualizada.
+- Páginas legais e headers: seção AdSense/cookies e canal oficial `satortenet.com/contato` em `/privacidade` e `/termos`; `"/"` em `run_worker_first` para garantir `noindex` em staging; `/biblioteca/*` com `noindex, nofollow` e `private, no-store`.
 
-## Gate 3 — Implementação incremental
-- Importar módulos selecionados com licença e manifesto de origem (THIRD_PARTY_NOTICES.md); UI própria; monitorar memória/codec.
-- Testar CRUD, sincronização e autorização: sessão, vídeo, trilhas/pastas, playlists, aliases e compartilhamentos. Integração com SSO Satortenet sem duplicar contas. Identificar o banco Rekfy existente antes de provisionar ou migrar; Cloudflare Worker e domínio só após autorização. Configurar CI, preview e segredos separados antes da produção.
-- Google Drive: upload direto navegador→Google; nenhum binário nos servidores da Rekfy, nem proxy ou transcode. Player somente com condições validadas; segredos fora do Git, tratamento de token, retry, estados, revogação.
-- Publicação de preview, teste de regressão, teste manual do responsável, domínio de produção e rollback documentado.
+### Bloco 2 — Bugs Críticos do Criador e Estabilidade (`ff72686`)
+- `src/types/driveSession.ts` + `src/App.tsx`: `handleConnectDrive` retorna `DriveSessionContext | null`, eliminando stale closures na primeira conexão Google Drive em `RecorderView`, `TrailsView`, `VideosView` e `TrailDetailView`; `recorderTrailId` é limpo na navegação.
+- Proteção contra dessincronização Neon × Drive: rename, move e publish em modo `anyone` abortam com aviso quando o usuário cancela o popup OAuth.
+- `src/recorder/webmDuration.ts`: patch de duração lê apenas o header de 64 KB (`blob.slice`), eliminando risco de OOM em gravações longas.
+- `src/recorder/chunkStorage.ts` + `src/recorder/useRecorderEngine.ts`: OPFS mantém `FileSystemWritableFileStream` aberto com flush a cada 15 chunks (e no 1º chunk/close), `durationMs` é persistido progressivamente em cada `appendChunk`, e `draft.close()` fecha handles OPFS/IDB de forma idempotente.
+- Links estáveis (ADR 011): `GET /api/v1/trails/:id/share` e `POST .../share` preservando o link ativo por padrão (`rotate: false`) e rotacionando apenas sob `rotate: true`; `POST /api/v1/videos` trata `idempotencyKey` existente sem `23505`.
 
-## Gate 4 — Comercial
-Validar demanda via ferramentas de palavras-chave, concorrentes e oportunidades; conteúdo útil focado em suporte/TI. Verificar políticas e elegibilidade AdSense; não montar anúncios no player/gravador. Publicar landing/blog somente com comunicação compatível com funcionalidades comprovadas.
+### Bloco 3 — Acabamento de Produto, Blog, CI e Documentação
+- `TrailsView`: busca e filtro por status (`Ativas`, `Arquivadas`, `Todas`) e badge `Arquivada`.
+- `TrailDetailView`: arquivar/reativar trilha com confirmação, ações contextuais por aula (abrir no Drive, renomear, mover), reconciliação de pasta + vídeos individuais (`unavailable`/restauração) e opção explícita de mover arquivos para `Sem trilha` ao excluir trilha com vídeos.
+- `LibraryView` + `ViewerView`: renomear playlist, confirmação antes de excluir, reordenação de itens (`↑`/`↓`), modal para escolher playlist e nome pessoal (alias) ao salvar no player.
+- `VideosView` + `RecorderView` + `App`: busca/filtros por trilha e status, lista completa de rascunhos locais recuperáveis e tela 404 para rotas inválidas na SPA.
+- `worker/blog.ts`: suporte a blocos de código cercados (```` ``` ````) com escaping XSS e `<hr />`.
+- CI: script `pnpm check` e workflow `.github/workflows/ci.yml`.
 
-## Definição de pronto do MVP
-Fluxo de gravação/download testado no desktop alvo; dados/privacidade protegidos; CRUD e compartilhamento validados; testes e limitações documentados; custos e infraestrutura aprovados; UX revisada pelo responsável. Funcionalidades do Drive/player bloqueadas ou limitadas não podem ser vendidas como prontas.
+## Pendências externas fora do repositório
+- Teste manual real de gravação de 10–30 min em Chrome/Edge/Firefox/Safari desktop com áudio real e webcam, e upload retomável simulando perda de conexão.
+- Teste integrado em conta Google Workspace corporativa com política de compartilhamento externo restritiva.
+- Verificação/publicação do app OAuth no Google Cloud Console (fora do modo *Testing*).
+- Acompanhamento da aprovação e veiculação do Google AdSense no painel do Google.
+- **Deploy / Push:** os commits dos Blocos 1–3 na branch `main` aguardam revisão/publicação no Cloudflare Worker (`pnpm cf:deploy:prod`).

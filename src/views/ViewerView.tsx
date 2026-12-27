@@ -10,11 +10,13 @@ import {
 import {
   rekfyApi,
   type AuthState,
+  type LibraryPlaylist,
   type PublicTrailPayload,
   type PublicVideoPayload,
 } from '../api/rekfyApi';
 import { formatClock } from '../utils/format';
 import { ViewerLayout } from '../components/Layout';
+import { Modal } from '../components/Modal';
 
 interface ViewerViewProps {
   readonly kind: 'video' | 'trail' | 'saved';
@@ -38,6 +40,11 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
     null,
   );
   const [saving, setSaving] = useState(false);
+  const [saveModalOpen, setSaveModalOpen] = useState(false);
+  const [loadingPlaylists, setLoadingPlaylists] = useState(false);
+  const [userPlaylists, setUserPlaylists] = useState<readonly LibraryPlaylist[]>([]);
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState('');
+  const [aliasInput, setAliasInput] = useState('');
 
   const currentPath =
     kind === 'saved'
@@ -91,16 +98,41 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
 
   const effectiveKind = kind === 'saved' ? resolvedKind : kind;
 
-  const handleSave = async () => {
+  const handleSave = () => {
     if (kind === 'saved') return;
     if (!auth.authenticated) {
       window.location.href = rekfyApi.loginUrl(currentPath);
       return;
     }
+    setAliasInput('');
+    setSelectedPlaylistId('');
+    setSaveModalOpen(true);
+    setLoadingPlaylists(true);
+    void rekfyApi
+      .getLibrary()
+      .then(({ playlists }) => {
+        setUserPlaylists(playlists);
+      })
+      .catch(() => {
+        setUserPlaylists([]);
+      })
+      .finally(() => {
+        setLoadingPlaylists(false);
+      });
+  };
+
+  const handleConfirmSave = async () => {
+    if (kind === 'saved') return;
     setSaving(true);
     setSaveNotice(null);
     try {
-      await rekfyApi.saveToLibrary({ kind, token });
+      await rekfyApi.saveToLibrary({
+        kind,
+        token,
+        playlistId: selectedPlaylistId || undefined,
+        alias: aliasInput.trim() || undefined,
+      });
+      setSaveModalOpen(false);
       setSaveNotice({
         kind: 'success',
         text:
@@ -109,6 +141,7 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
             : 'Vídeo salvo na sua biblioteca pessoal.',
       });
     } catch (err) {
+      setSaveModalOpen(false);
       setSaveNotice({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Não foi possível salvar referência.',
@@ -140,7 +173,7 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
       saving={saving}
       saveDisabled={kind === 'saved' || loading || notFound}
       currentPath={currentPath}
-      onSave={() => void handleSave()}
+      onSave={handleSave}
       onNavigate={onNavigate}
     >
       {loading ? (
@@ -315,6 +348,66 @@ export function ViewerView({ kind, token, auth, onNavigate }: ViewerViewProps) {
             )}
           </div>
         </div>
+      )}
+
+      {saveModalOpen && (
+        <Modal
+          title="Salvar na biblioteca"
+          onClose={() => setSaveModalOpen(false)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="rk-btn rk-btn--outline"
+                onClick={() => setSaveModalOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="rk-btn rk-btn--primary"
+                disabled={saving}
+                onClick={() => void handleConfirmSave()}
+              >
+                {saving ? 'Salvando...' : 'Salvar'}
+              </button>
+            </>
+          }
+        >
+          <label className="rk-field">
+            <span>Playlist de destino</span>
+            <select
+              className="rk-select"
+              disabled={loadingPlaylists}
+              value={selectedPlaylistId}
+              onChange={(e) => setSelectedPlaylistId(e.target.value)}
+            >
+              <option value="">
+                {loadingPlaylists
+                  ? 'Carregando playlists...'
+                  : 'Criar / usar playlist padrão (Meus treinamentos)'}
+              </option>
+              {userPlaylists.map((pl) => (
+                <option key={pl.id} value={pl.id}>
+                  {pl.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="rk-field">
+            <span>Nome pessoal (opcional)</span>
+            <input
+              className="rk-input"
+              placeholder="Ex.: Treinamento NF-e — Cliente X"
+              value={aliasInput}
+              onChange={(e) => setAliasInput(e.target.value)}
+            />
+          </label>
+          <p className="rk-sub">
+            Salva apenas uma referência na sua biblioteca pessoal, sem alterar o título original nem
+            duplicar arquivos no Google Drive.
+          </p>
+        </Modal>
       )}
     </ViewerLayout>
   );

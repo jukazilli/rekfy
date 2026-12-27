@@ -31,6 +31,8 @@ export function TrailsView({
 }: TrailsViewProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [title, setTitle] = useState('');
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'active' | 'archived' | 'all'>('active');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +90,15 @@ export function TrailsView({
     );
   }
 
+  const activeCount = trails.filter((t) => t.status === 'active').length;
+  const archivedCount = trails.filter((t) => t.status === 'archived').length;
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredTrails = trails.filter((t) => {
+    if (statusFilter !== 'all' && t.status !== statusFilter) return false;
+    if (normalizedQuery && !t.title.toLowerCase().includes(normalizedQuery)) return false;
+    return true;
+  });
+
   return (
     <div className="rk-stack">
       <div className="rk-page-head" style={{ marginBottom: 4 }}>
@@ -108,6 +119,49 @@ export function TrailsView({
         </button>
       </div>
 
+      {trails.length > 0 && (
+        <div className="rk-between">
+          <div className="rk-tabs" role="tablist" aria-label="Filtrar trilhas por status">
+            <button
+              type="button"
+              role="tab"
+              className="rk-tab"
+              aria-selected={statusFilter === 'active'}
+              onClick={() => setStatusFilter('active')}
+            >
+              Ativas ({activeCount})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="rk-tab"
+              aria-selected={statusFilter === 'archived'}
+              onClick={() => setStatusFilter('archived')}
+            >
+              Arquivadas ({archivedCount})
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className="rk-tab"
+              aria-selected={statusFilter === 'all'}
+              onClick={() => setStatusFilter('all')}
+            >
+              Todas ({trails.length})
+            </button>
+          </div>
+          <input
+            className="rk-input"
+            type="search"
+            style={{ maxWidth: 280 }}
+            placeholder="Buscar trilha..."
+            aria-label="Buscar trilha"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      )}
+
       {trails.length === 0 ? (
         <div className="rk-empty">
           <FolderOpen size={30} aria-hidden="true" />
@@ -120,9 +174,24 @@ export function TrailsView({
             Criar primeira trilha
           </button>
         </div>
+      ) : filteredTrails.length === 0 ? (
+        <div className="rk-empty">
+          <FolderOpen size={28} aria-hidden="true" />
+          <p>Nenhuma trilha encontrada para o filtro atual.</p>
+          <button
+            type="button"
+            className="rk-btn rk-btn--outline"
+            onClick={() => {
+              setQuery('');
+              setStatusFilter('all');
+            }}
+          >
+            Limpar filtros
+          </button>
+        </div>
       ) : (
         <div className="rk-grid-3">
-          {trails.map((t) => (
+          {filteredTrails.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -135,8 +204,20 @@ export function TrailsView({
               <strong className="rk-tile-title">{t.title}</strong>
               <div className="rk-between">
                 <span className="rk-small-muted">{t.video_count ?? 0} vídeos</span>
-                <span className={`rk-pill ${t.has_active_share ? 'rk-pill--live' : ''}`}>
-                  {t.has_active_share ? 'Publicada' : 'Privada'}
+                <span
+                  className={`rk-pill ${
+                    t.status === 'archived'
+                      ? ''
+                      : t.has_active_share
+                        ? 'rk-pill--live'
+                        : ''
+                  }`}
+                >
+                  {t.status === 'archived'
+                    ? 'Arquivada'
+                    : t.has_active_share
+                      ? 'Publicada'
+                      : 'Privada'}
                 </span>
               </div>
             </button>

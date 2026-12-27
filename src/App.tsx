@@ -312,11 +312,13 @@ export function App() {
 
   const trailDetailMatch = /^\/trilhas\/([^/]+)$/.exec(path);
 
-  let content = (
-    <WorkspaceHomeView auth={auth} trails={trails} videos={videos} onNavigate={navigate} />
-  );
+  let content;
 
-  if (path === '/gravar') {
+  if (path === '/inicio') {
+    content = (
+      <WorkspaceHomeView auth={auth} trails={trails} videos={videos} onNavigate={navigate} />
+    );
+  } else if (path === '/gravar') {
     content = (
       <RecorderView
         auth={auth}
@@ -350,7 +352,9 @@ export function App() {
     content = (
       <TrailDetailView
         trail={trails.find((t) => t.id === tId)}
+        trails={trails}
         videos={videos}
+        driveUnassigned={driveUnassigned}
         onConnectDrive={handleConnectDrive}
         onDataChanged={loadWorkspaceData}
         onRecordInTrail={(id) => {
@@ -396,6 +400,29 @@ export function App() {
         onDisconnectDrive={handleDisconnectDrive}
         onLogout={handleLogout}
       />
+    );
+  } else {
+    content = (
+      <div className="rk-empty">
+        <h1>Página não encontrada</h1>
+        <p>O endereço solicitado não existe ou foi movido.</p>
+        <div className="rk-row">
+          <button
+            type="button"
+            className="rk-btn rk-btn--outline"
+            onClick={() => navigate('/inicio')}
+          >
+            Ir para o início
+          </button>
+          <button
+            type="button"
+            className="rk-btn rk-btn--primary"
+            onClick={() => navigate('/gravar')}
+          >
+            Gravar tela
+          </button>
+        </div>
+      </div>
     );
   }
 

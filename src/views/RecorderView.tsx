@@ -390,25 +390,36 @@ export function RecorderView({
 
       {engine.phase === 'idle' && engine.recoverableDrafts.length > 0 && (
         <div className="rk-alert rk-alert--info">
-          <div className="rk-between">
-            <strong>Rascunho local recuperável ({engine.recoverableDrafts.length})</strong>
-            <div className="rk-row">
-              <button
-                type="button"
-                className="rk-btn rk-btn--outline"
-                onClick={() => void engine.recoverDraft(engine.recoverableDrafts[0]!)}
-              >
-                Recuperar ({formatBytes(engine.recoverableDrafts[0]!.bytesWritten)})
-              </button>
-              <button
-                type="button"
-                className="rk-btn rk-btn--danger"
-                onClick={() => void engine.removeRecoverableDraft(engine.recoverableDrafts[0]!)}
-              >
-                <Trash2 size={15} aria-hidden="true" />
-                <span>Descartar</span>
-              </button>
-            </div>
+          <strong>Rascunhos locais recuperáveis ({engine.recoverableDrafts.length})</strong>
+          <div className="rk-stack" style={{ gap: 8 }}>
+            {engine.recoverableDrafts.map((draft) => (
+              <div key={draft.id} className="rk-between">
+                <div>
+                  <strong>{draft.title || 'Rascunho sem título'}</strong>
+                  <span className="rk-small-muted" style={{ display: 'block' }}>
+                    {formatClock(draft.durationMs)} · {formatBytes(draft.bytesWritten)} ·{' '}
+                    {draft.backend.toUpperCase()}
+                  </span>
+                </div>
+                <div className="rk-row">
+                  <button
+                    type="button"
+                    className="rk-btn rk-btn--outline"
+                    onClick={() => void engine.recoverDraft(draft)}
+                  >
+                    Recuperar
+                  </button>
+                  <button
+                    type="button"
+                    className="rk-btn rk-btn--danger"
+                    onClick={() => void engine.removeRecoverableDraft(draft)}
+                  >
+                    <Trash2 size={15} aria-hidden="true" />
+                    <span>Descartar</span>
+                  </button>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       )}

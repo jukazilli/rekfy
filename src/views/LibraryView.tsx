@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   Bookmark,
   ExternalLink,
   FolderPlus,
@@ -29,6 +31,10 @@ export function LibraryView({ auth, playlists, onRefresh, onNavigate }: LibraryV
   const [newPlOpen, setNewPlOpen] = useState(false);
   const [newPlTitle, setNewPlTitle] = useState('');
 
+  const [renamePlTarget, setRenamePlTarget] = useState<LibraryPlaylist | null>(null);
+  const [renamePlTitle, setRenamePlTitle] = useState('');
+  const [deletePlTarget, setDeletePlTarget] = useState<LibraryPlaylist | null>(null);
+
   const [aliasTarget, setAliasTarget] = useState<PlaylistItemRecord | null>(null);
   const [aliasVal, setAliasVal] = useState('');
 
@@ -48,14 +54,58 @@ export function LibraryView({ auth, playlists, onRefresh, onNavigate }: LibraryV
     }
   };
 
-  const handleDeletePlaylist = async (id: string) => {
+  const handleRenamePlaylist = async () => {
+    const clean = renamePlTitle.trim();
+    if (!renamePlTarget || !clean) return;
     setBusy(true);
     try {
-      await rekfyApi.deletePlaylist(id);
+      await rekfyApi.renamePlaylist(renamePlTarget.id, clean);
+      setRenamePlTarget(null);
+      await onRefresh();
+      setNotice('Playlist renomeada.');
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Falha ao renomear playlist.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeletePlaylist = async () => {
+    if (!deletePlTarget) return;
+    setBusy(true);
+    try {
+      await rekfyApi.deletePlaylist(deletePlTarget.id);
+      setDeletePlTarget(null);
       await onRefresh();
       setNotice('Playlist removida. Nenhum arquivo do Google Drive foi alterado.');
     } catch (err) {
       setNotice(err instanceof Error ? err.message : 'Falha ao remover playlist.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleReorderItem = async (
+    playlist: LibraryPlaylist,
+    index: number,
+    delta: -1 | 1,
+  ) => {
+    const swapIdx = index + delta;
+    if (swapIdx < 0 || swapIdx >= playlist.items.length) return;
+    const reordered = [...playlist.items];
+    const [moved] = reordered.splice(index, 1);
+    if (!moved) return;
+    reordered.splice(swapIdx, 0, moved);
+    setBusy(true);
+    try {
+      await Promise.all(
+        reordered.map((it, pos) =>
+          rekfyApi.updatePlaylistItem(playlist.id, it.id, { position: pos }),
+        ),
+      );
+      await onRefresh();
+    } catch (err) {
+      setNotice(err instanceof Error ? err.message : 'Falha ao reordenar itens.');
     } finally {
       setBusy(false);
     }
@@ -140,21 +190,35 @@ export function LibraryView({ auth, playlists, onRefresh, onNavigate }: LibraryV
                 <h2>{pl.title}</h2>
                 <span className="rk-small-muted">{pl.items.length} referência(s)</span>
               </div>
-              <button
-                type="button"
-                className="rk-icon-btn rk-icon-btn--danger"
-                aria-label="Excluir playlist"
-                disabled={busy}
-                onClick={() => void handleDeletePlaylist(pl.id)}
-              >
-                <Trash2 size={16} aria-hidden="true" />
-              </button>
+              <div className="rk-row">
+                <button
+                  type="button"
+                  className="rk-icon-btn"
+                  aria-label="Renomear playlist"
+                  disabled={busy}
+                  onClick={() => {
+                    setRenamePlTarget(pl);
+                    setRenamePlTitle(pl.title);
+                  }}
+                >
+                  <Pencil size={15} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  className="rk-icon-btn rk-icon-btn--danger"
+                  aria-label="Excluir playlist"
+                  disabled={busy}
+                  onClick={() => setDeletePlTarget(pl)}
+                >
+                  <Trash2 size={16} aria-hidden="true" />
+                </button>
+              </div>
             </div>
             {pl.items.length === 0 ? (
               <p className="rk-sub">Playlist vazia.</p>
             ) : (
               <div className="rk-list">
-                {pl.items.map((item) => (
+                {pl.items.map((item, idx) => (
                   <div key={item.id} className="rk-list-row">
                     <span className="rk-pill">
                       {item.targetKind === 'trail_share' ? 'Trilha' : 'Vídeo'}
@@ -176,6 +240,24 @@ export function LibraryView({ auth, playlists, onRefresh, onNavigate }: LibraryV
                           <span>Assistir</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="rk-icon-btn"
+                        aria-label="Mover item acima"
+                        disabled={busy || idx === 0}
+                        onClick={() => void handleReorderItem(pl, idx, -1)}
+                      >
+                        <ArrowUp size={15} aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        className="rk-icon-btn"
+                        aria-label="Mover item abaixo"
+                        disabled={busy || idx === pl.items.length - 1}
+                        onClick={() => void handleReorderItem(pl, idx, 1)}
+                      >
+                        <ArrowDown size={15} aria-hidden="true" />
+                      </button>
                       <button
                         type="button"
                         className="rk-icon-btn"
@@ -233,6 +315,72 @@ export function LibraryView({ auth, playlists, onRefresh, onNavigate }: LibraryV
               onChange={(e) => setNewPlTitle(e.target.value)}
             />
           </label>
+        </Modal>
+      )}
+
+      {renamePlTarget && (
+        <Modal
+          title="Renomear playlist"
+          onClose={() => setRenamePlTarget(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="rk-btn rk-btn--outline"
+                onClick={() => setRenamePlTarget(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="rk-btn rk-btn--primary"
+                disabled={busy || !renamePlTitle.trim()}
+                onClick={() => void handleRenamePlaylist()}
+              >
+                Salvar
+              </button>
+            </>
+          }
+        >
+          <label className="rk-field">
+            <span>Novo nome da playlist</span>
+            <input
+              className="rk-input"
+              value={renamePlTitle}
+              onChange={(e) => setRenamePlTitle(e.target.value)}
+            />
+          </label>
+        </Modal>
+      )}
+
+      {deletePlTarget && (
+        <Modal
+          title="Excluir playlist?"
+          onClose={() => setDeletePlTarget(null)}
+          footer={
+            <>
+              <button
+                type="button"
+                className="rk-btn rk-btn--outline"
+                onClick={() => setDeletePlTarget(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="rk-btn rk-btn--danger"
+                disabled={busy}
+                onClick={() => void handleDeletePlaylist()}
+              >
+                Confirmar exclusão
+              </button>
+            </>
+          }
+        >
+          <p className="rk-sub">
+            A playlist <strong>{deletePlTarget.title}</strong> e suas referências serão removidas
+            da Rekfy. Nenhum arquivo do Google Drive será alterado.
+          </p>
         </Modal>
       )}
 
