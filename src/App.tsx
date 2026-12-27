@@ -8,6 +8,7 @@ import {
   type VideoRecord,
 } from './api/rekfyApi';
 import type { DriveFolder, DriveStorageQuota } from './drive';
+import type { DriveSessionContext } from './types/driveSession';
 import { PublicLayout, WorkspaceLayout } from './components/Layout';
 import { LandingView } from './views/LandingView';
 
@@ -70,6 +71,7 @@ export function App() {
       window.history.pushState({}, '', nextPath);
     }
     setPath(nextPath);
+    setRecorderTrailId(null);
     setGlobalNotice(null);
     window.scrollTo({ top: 0 });
   }, []);
@@ -138,7 +140,7 @@ export function App() {
     }
   }, []);
 
-  const handleConnectDrive = useCallback(async (): Promise<boolean> => {
+  const handleConnectDrive = useCallback(async (): Promise<DriveSessionContext | null> => {
     setGlobalNotice(null);
     const {
       clearMemoryAuth,
@@ -154,10 +156,10 @@ export function App() {
       setDriveConnected(false);
       setDriveQuota(null);
       setGlobalNotice(res.message);
-      return false;
+      return null;
     }
     const token = getActiveAccessToken();
-    if (!token) return false;
+    if (!token) return null;
     try {
       const about = await getGoogleDriveAbout(token);
       // Guard against Google account switch: reset cached folder refs before reloading.
@@ -174,16 +176,23 @@ export function App() {
       setDriveRoot(root);
       setDriveUnassigned(unassigned);
       setDriveConnected(true);
+      let savedConnection: DriveConnectionRecord | null = null;
       if (auth.authenticated) {
         const { connection: saved } = await rekfyApi.upsertConnection({
           googleAccountRef: about.accountRef,
           rootFolderId: root.id,
           unassignedFolderId: unassigned.id,
         });
+        savedConnection = saved;
         setConnection(saved);
         await loadWorkspaceData();
       }
-      return true;
+      return {
+        accessToken: token,
+        rootFolder: root,
+        unassignedFolder: unassigned,
+        connection: savedConnection,
+      };
     } catch (err) {
       clearMemoryAuth();
       setDriveConnected(false);
@@ -191,7 +200,7 @@ export function App() {
       setGlobalNotice(
         err instanceof Error ? err.message : 'Erro ao vincular pastas no Google Drive.',
       );
-      return false;
+      return null;
     }
   }, [auth.authenticated, driveAccountRef, loadWorkspaceData]);
 
@@ -345,8 +354,8 @@ export function App() {
         onConnectDrive={handleConnectDrive}
         onDataChanged={loadWorkspaceData}
         onRecordInTrail={(id) => {
-          setRecorderTrailId(id);
           navigate('/gravar');
+          setRecorderTrailId(id);
         }}
         onNavigate={navigate}
       />

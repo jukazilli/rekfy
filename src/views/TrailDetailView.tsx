@@ -26,12 +26,13 @@ import {
   renameDriveItem,
 } from '../drive';
 import { formatClock } from '../utils/format';
+import type { DriveSessionContext } from '../types/driveSession';
 import { Modal } from '../components/Modal';
 
 interface TrailDetailViewProps {
   readonly trail: TrailRecord | undefined;
   readonly videos: readonly VideoRecord[];
-  readonly onConnectDrive: () => Promise<boolean>;
+  readonly onConnectDrive: () => Promise<DriveSessionContext | null>;
   readonly onDataChanged: () => Promise<void>;
   readonly onRecordInTrail: (trailId: string) => void;
   readonly onNavigate: (path: string) => void;
@@ -83,8 +84,8 @@ export function TrailDetailView({
   const ensureDriveToken = async (): Promise<string | null> => {
     const existing = getActiveAccessToken();
     if (existing) return existing;
-    const ok = await onConnectDrive();
-    return ok ? getActiveAccessToken() : null;
+    const ctx = await onConnectDrive();
+    return ctx ? ctx.accessToken : null;
   };
 
   const handleReorder = async (index: number, delta: -1 | 1) => {
@@ -147,9 +148,14 @@ export function TrailDetailView({
     setBusy(true);
     try {
       const token = await ensureDriveToken();
-      if (token) {
-        await renameDriveItem(token, trail.folder_id, clean);
+      if (!token) {
+        setNotice({
+          kind: 'warn',
+          text: 'Autorização do Google Drive necessária para renomear a pasta da trilha.',
+        });
+        return;
       }
+      await renameDriveItem(token, trail.folder_id, clean);
       await rekfyApi.updateTrail(trail.id, { title: clean });
       await onDataChanged();
       setRenameOpen(false);
@@ -161,23 +167,32 @@ export function TrailDetailView({
     }
   };
 
-  const handlePublishTrail = async () => {
+  const handlePublishTrail = async (rotate = false) => {
     if (selectedIds.length === 0) return;
     setBusy(true);
     try {
       const restrictedFailures: string[] = [];
+      let effectiveShareMode: 'anyone' | 'restricted' = shareMode;
       if (shareMode === 'anyone') {
         const token = await ensureDriveToken();
-        if (token) {
-          for (const vidId of selectedIds) {
-            const vid = trailVideos.find((v) => v.id === vidId);
-            if (!vid) continue;
-            const perm = await publishDriveFile(token, vid.provider_file_id);
-            await rekfyApi.updateVideo(vid.id, {
-              publicationState: perm.ok ? 'published_anyone' : 'published_restricted',
-            });
-            if (!perm.ok) restrictedFailures.push(vid.title);
-          }
+        if (!token) {
+          setNotice({
+            kind: 'warn',
+            text: 'Autorização do Google Drive necessária para publicar os vídeos selecionados.',
+          });
+          return;
+        }
+        for (const vidId of selectedIds) {
+          const vid = trailVideos.find((v) => v.id === vidId);
+          if (!vid) continue;
+          const perm = await publishDriveFile(token, vid.provider_file_id);
+          await rekfyApi.updateVideo(vid.id, {
+            publicationState: perm.ok ? 'published_anyone' : 'published_restricted',
+          });
+          if (!perm.ok) restrictedFailures.push(vid.title);
+        }
+        if (restrictedFailures.length === selectedIds.length) {
+          effectiveShareMode = 'restricted';
         }
       } else {
         for (const vidId of selectedIds) {
@@ -185,22 +200,60 @@ export function TrailDetailView({
         }
       }
       const { share } = await rekfyApi.shareTrail(trail.id, {
-        accessMode: shareMode,
+        accessMode: effectiveShareMode,
         videoIds: selectedIds,
+        rotate,
       });
-      setShareCreated(share);
       await onDataChanged();
-      setNotice({
-        kind: restrictedFailures.length > 0 ? 'warn' : 'success',
-        text:
-          restrictedFailures.length > 0
-            ? `Link gerado com bloqueio parcial (${restrictedFailures.length} vídeo(s) permaneceram restritos pela política do Drive).`
-            : 'Trilha publicada! Somente os vídeos selecionados foram compartilhados (nunca a pasta inteira).',
-      });
+      if (share.updatedExisting || !share.shareUrl) {
+        setShareCreated(null);
+        setShareOpen(false);
+        setNotice({
+          kind: restrictedFailures.length > 0 ? 'warn' : 'success',
+          text:
+            restrictedFailures.length > 0
+              ? `Publicação atualizada mantendo o mesmo link (${restrictedFailures.length} vídeo(s) permaneceram restritos pela política do Drive).`
+              : 'Publicação atualizada mantendo o mesmo link já enviado aos clientes.',
+        });
+      } else {
+        setShareCreated(share);
+        setNotice({
+          kind: restrictedFailures.length > 0 ? 'warn' : 'success',
+          text:
+            restrictedFailures.length > 0
+              ? `Link gerado com bloqueio parcial (${restrictedFailures.length} vídeo(s) permaneceram restritos pela política do Drive).`
+              : 'Trilha publicada! Somente os vídeos selecionados foram compartilhados (nunca a pasta inteira).',
+        });
+      }
     } catch (err) {
       setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao publicar trilha.' });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const handleOpenShareModal = () => {
+    setShareMode(trail.share_access_mode === 'restricted' ? 'restricted' : 'anyone');
+    setShareCreated(null);
+    if (trail.has_active_share) {
+      setSelectedIds([]);
+      setShareOpen(true);
+      void rekfyApi
+        .getTrailShare(trail.id)
+        .then(({ activeShare }) => {
+          if (activeShare) {
+            setShareMode(activeShare.accessMode);
+            setSelectedIds(activeShare.videoIds.filter((id) => trailVideos.some((v) => v.id === id)));
+          } else {
+            setSelectedIds(trailVideos.map((v) => v.id));
+          }
+        })
+        .catch(() => {
+          setSelectedIds(trailVideos.map((v) => v.id));
+        });
+    } else {
+      setSelectedIds(trailVideos.map((v) => v.id));
+      setShareOpen(true);
     }
   };
 
@@ -265,12 +318,7 @@ export function TrailDetailView({
           type="button"
           className="rk-btn rk-btn--primary"
           disabled={trailVideos.length === 0}
-          onClick={() => {
-            setSelectedIds(trailVideos.map((v) => v.id));
-            setShareMode(trail.share_access_mode === 'restricted' ? 'restricted' : 'anyone');
-            setShareCreated(null);
-            setShareOpen(true);
-          }}
+          onClick={handleOpenShareModal}
         >
           <Share2 size={15} aria-hidden="true" />
           <span>Compartilhar trilha</span>
@@ -408,23 +456,36 @@ export function TrailDetailView({
                 <button type="button" className="rk-btn rk-btn--danger" disabled={busy} onClick={() => void handleRevoke()}>
                   Desativar link
                 </button>
-                <button
-                  type="button"
-                  className="rk-btn rk-btn--primary"
-                  onClick={() => {
-                    setShareOpen(false);
-                    onNavigate(`/t/${shareCreated.token}`);
-                  }}
-                >
-                  Abrir como espectador
-                </button>
+                {shareCreated.token && (
+                  <button
+                    type="button"
+                    className="rk-btn rk-btn--primary"
+                    onClick={() => {
+                      const tok = shareCreated.token;
+                      setShareOpen(false);
+                      if (tok) onNavigate(`/t/${tok}`);
+                    }}
+                  >
+                    Abrir como espectador
+                  </button>
+                )}
               </>
             ) : (
               <>
                 {trail.has_active_share && (
-                  <button type="button" className="rk-btn rk-btn--danger" disabled={busy} onClick={() => void handleRevoke()}>
-                    Revogar link atual
-                  </button>
+                  <>
+                    <button type="button" className="rk-btn rk-btn--danger" disabled={busy} onClick={() => void handleRevoke()}>
+                      Revogar link atual
+                    </button>
+                    <button
+                      type="button"
+                      className="rk-btn rk-btn--outline"
+                      disabled={busy || selectedIds.length === 0}
+                      onClick={() => void handlePublishTrail(true)}
+                    >
+                      Gerar novo link
+                    </button>
+                  </>
                 )}
                 <button type="button" className="rk-btn rk-btn--outline" onClick={() => setShareOpen(false)}>
                   Cancelar
@@ -433,9 +494,13 @@ export function TrailDetailView({
                   type="button"
                   className="rk-btn rk-btn--primary"
                   disabled={busy || selectedIds.length === 0}
-                  onClick={() => void handlePublishTrail()}
+                  onClick={() => void handlePublishTrail(false)}
                 >
-                  {busy ? 'Publicando...' : 'Gerar link da trilha'}
+                  {busy
+                    ? 'Publicando...'
+                    : trail.has_active_share
+                      ? 'Atualizar publicação (manter link)'
+                      : 'Gerar link da trilha'}
                 </button>
               </>
             )
@@ -444,21 +509,33 @@ export function TrailDetailView({
           {shareCreated ? (
             <>
               <div className="rk-alert rk-alert--success">Link da trilha criado.</div>
-              <input className="rk-input" readOnly value={shareCreated.shareUrl} />
-              <button
-                type="button"
-                className="rk-btn rk-btn--outline"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(shareCreated.shareUrl);
-                  setCopied(true);
-                }}
-              >
-                {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-                <span>{copied ? 'Copiado!' : 'Copiar link'}</span>
-              </button>
+              {shareCreated.shareUrl && (
+                <>
+                  <input className="rk-input" readOnly value={shareCreated.shareUrl} />
+                  <button
+                    type="button"
+                    className="rk-btn rk-btn--outline"
+                    onClick={() => {
+                      if (!shareCreated.shareUrl) return;
+                      void navigator.clipboard?.writeText(shareCreated.shareUrl);
+                      setCopied(true);
+                    }}
+                  >
+                    {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                    <span>{copied ? 'Copiado!' : 'Copiar link'}</span>
+                  </button>
+                </>
+              )}
             </>
           ) : (
             <>
+              {trail.has_active_share && (
+                <div className="rk-alert rk-alert--info">
+                  <strong>Link ativo preservado:</strong> atualizar a publicação mantém o mesmo
+                  link já enviado aos clientes. Clique em &ldquo;Gerar novo link&rdquo; apenas se
+                  quiser invalidar o link anterior.
+                </div>
+              )}
               <label className="rk-radio-card">
                 <input type="radio" checked={shareMode === 'anyone'} onChange={() => setShareMode('anyone')} />
                 <span>

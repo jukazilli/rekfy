@@ -716,14 +716,54 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
   if (trailShareMatch) {
     const trailId = trailShareMatch[1] ?? '';
     if (!isUuid(trailId)) return json({ error: 'invalid_id' }, 400);
+    if (method === 'GET') {
+      const result = await withUserTransaction(env, user.id, async (client) => {
+        const check = await client.query('SELECT id FROM trails WHERE id = $1', [trailId]);
+        if (!check.rows[0]) return { status: 404 as const };
+        const shareRes = await client.query<{
+          id: string;
+          access_mode: 'anyone' | 'restricted';
+          created_at: string;
+        }>(
+          `SELECT id, access_mode, created_at
+             FROM trail_shares
+            WHERE trail_id = $1 AND status = 'active'
+            ORDER BY created_at DESC
+            LIMIT 1`,
+          [trailId],
+        );
+        const active = shareRes.rows[0];
+        if (!active) return { status: 200 as const, activeShare: null };
+        const vidsRes = await client.query<{ video_id: string }>(
+          `SELECT video_id
+             FROM trail_share_videos
+            WHERE trail_share_id = $1
+            ORDER BY position ASC`,
+          [active.id],
+        );
+        return {
+          status: 200 as const,
+          activeShare: {
+            id: active.id,
+            accessMode: active.access_mode,
+            createdAt: active.created_at,
+            videoIds: vidsRes.rows.map((r) => r.video_id),
+          },
+        };
+      });
+      if (result.status === 404) return json({ error: 'not_found' }, 404);
+      return json({ activeShare: result.activeShare });
+    }
     if (method === 'POST') {
       const parsed = await readJsonBody(request);
       if ('error' in parsed) return parsed.error;
       const accessMode = parsed.data.accessMode === 'restricted' ? 'restricted' : 'anyone';
+      const rotate = parsed.data.rotate === true;
       const videoIds = Array.isArray(parsed.data.videoIds)
         ? parsed.data.videoIds.filter((v): v is string => typeof v === 'string' && isUuid(v))
         : [];
       if (videoIds.length === 0) return json({ error: 'empty_selection' }, 400);
+      const uniqueVideoIds = Array.from(new Set(videoIds));
       const rawToken = generateOpaqueToken(32);
       const tokenDigest = await sha256Base64Url(rawToken);
       const share = await withUserTransaction(env, user.id, async (client) => {
@@ -731,12 +771,50 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
         if (!check.rows[0]) return { status: 404 as const };
         const ownedVideos = await client.query<{ id: string }>(
           'SELECT id FROM videos WHERE trail_id = $1 AND id = ANY($2::uuid[])',
-          [trailId, videoIds],
+          [trailId, uniqueVideoIds],
         );
         const ownedSet = new Set(ownedVideos.rows.map((r) => r.id));
-        if (ownedSet.size !== new Set(videoIds).size) {
+        if (ownedSet.size !== uniqueVideoIds.length) {
           return { status: 400 as const };
         }
+
+        if (!rotate) {
+          const existingRes = await client.query<{ id: string }>(
+            `SELECT id FROM trail_shares
+              WHERE trail_id = $1 AND status = 'active'
+              ORDER BY created_at DESC LIMIT 1`,
+            [trailId],
+          );
+          const existingId = existingRes.rows[0]?.id;
+          if (existingId) {
+            await client.query(
+              'UPDATE trail_shares SET access_mode = $2 WHERE id = $1',
+              [existingId, accessMode],
+            );
+            await client.query(
+              'DELETE FROM trail_share_videos WHERE trail_share_id = $1',
+              [existingId],
+            );
+            for (let i = 0; i < uniqueVideoIds.length; i++) {
+              await client.query(
+                `INSERT INTO trail_share_videos (trail_share_id, video_id, owner_user_id, position)
+                 VALUES ($1, $2, $3, $4)`,
+                [existingId, uniqueVideoIds[i], user.id, i],
+              );
+            }
+            return {
+              status: 200 as const,
+              share: {
+                id: existingId,
+                token: null,
+                shareUrl: null,
+                accessMode,
+                updatedExisting: true,
+              },
+            };
+          }
+        }
+
         await client.query(
           "UPDATE trail_shares SET status = 'revoked', revoked_at = now() WHERE trail_id = $1 AND status = 'active'",
           [trailId],
@@ -748,21 +826,28 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
         );
         const shareId = created.rows[0]?.id;
         if (!shareId) return { status: 500 as const };
-        for (let i = 0; i < videoIds.length; i++) {
+        for (let i = 0; i < uniqueVideoIds.length; i++) {
           await client.query(
             `INSERT INTO trail_share_videos (trail_share_id, video_id, owner_user_id, position)
              VALUES ($1, $2, $3, $4)
              ON CONFLICT (trail_share_id, video_id) DO UPDATE SET position = EXCLUDED.position`,
-            [shareId, videoIds[i], user.id, i],
+            [shareId, uniqueVideoIds[i], user.id, i],
           );
         }
         return {
           status: 201 as const,
-          share: { id: shareId, token: rawToken, shareUrl: `${url.origin}/t/${rawToken}`, accessMode },
+          share: {
+            id: shareId,
+            token: rawToken,
+            shareUrl: `${url.origin}/t/${rawToken}`,
+            accessMode,
+            updatedExisting: false,
+          },
         };
       });
       if (share.status === 404) return json({ error: 'not_found' }, 404);
       if (share.status === 400) return json({ error: 'invalid_video_selection' }, 400);
+      if (share.status === 200) return json({ share: share.share }, 200);
       return share.status === 201 ? json({ share: share.share }, 201) : json({ error: 'share_failed' }, 500);
     }
     if (method === 'DELETE') {
@@ -831,7 +916,7 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
     const sizeBytes = Math.max(0, Math.floor(Number(parsed.data.sizeBytes ?? 0) || 0));
     const idempotencyKey = nonEmptyString(parsed.data.idempotencyKey, 128);
 
-    const row = await withUserTransaction(env, user.id, async (client) => {
+    const outcome = await withUserTransaction(env, user.id, async (client) => {
       const connCheck = await client.query('SELECT id FROM drive_connections WHERE id = $1', [
         connectionId,
       ]);
@@ -840,6 +925,43 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
         const trailCheck = await client.query('SELECT id FROM trails WHERE id = $1', [trailId]);
         if (!trailCheck.rows[0]) return null;
       }
+
+      if (idempotencyKey) {
+        const existing = await client.query<{ id: string }>(
+          'SELECT id FROM videos WHERE idempotency_key = $1 LIMIT 1',
+          [idempotencyKey],
+        );
+        const existingId = existing.rows[0]?.id;
+        if (existingId) {
+          const updated = await client.query(
+            `UPDATE videos
+                SET trail_id = $2,
+                    provider_file_id = $3,
+                    resource_key = COALESCE($4, resource_key),
+                    web_view_link = COALESCE($5, web_view_link),
+                    title = $6,
+                    mime_type = $7,
+                    duration_ms = $8,
+                    size_bytes = $9
+              WHERE id = $1
+              RETURNING id, connection_id, trail_id, provider_file_id, resource_key, web_view_link,
+                        title, mime_type, duration_ms, size_bytes, position, publication_state, created_at, updated_at`,
+            [
+              existingId,
+              trailId,
+              providerFileId,
+              resourceKey,
+              webViewLink,
+              title,
+              mimeType,
+              durationMs,
+              sizeBytes,
+            ],
+          );
+          return updated.rows[0] ? { status: 200 as const, video: updated.rows[0] } : null;
+        }
+      }
+
       const res = await client.query(
         `INSERT INTO videos (
            owner_user_id, connection_id, trail_id, provider_file_id, resource_key, web_view_link,
@@ -867,9 +989,11 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
           idempotencyKey,
         ],
       );
-      return res.rows[0] ?? null;
+      return res.rows[0] ? { status: 201 as const, video: res.rows[0] } : null;
     });
-    return row ? json({ video: row }, 201) : json({ error: 'reference_not_found' }, 404);
+    return outcome
+      ? json({ video: outcome.video }, outcome.status)
+      : json({ error: 'reference_not_found' }, 404);
   }
 
   const videoMatch = /^\/api\/v1\/videos\/([^/]+)$/.exec(pathname);
@@ -937,6 +1061,7 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
       const parsed = await readJsonBody(request);
       if ('error' in parsed) return parsed.error;
       const accessMode = parsed.data.accessMode === 'restricted' ? 'restricted' : 'anyone';
+      const rotate = parsed.data.rotate === true;
       const pubState = accessMode === 'restricted' ? 'published_restricted' : 'published_anyone';
       const rawToken = generateOpaqueToken(32);
       const tokenDigest = await sha256Base64Url(rawToken);
@@ -946,6 +1071,33 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
           [videoId, pubState],
         );
         if (!upd.rows[0]) return null;
+
+        if (!rotate) {
+          const existingRes = await client.query<{ id: string }>(
+            `SELECT id FROM video_shares
+              WHERE video_id = $1 AND status = 'active'
+              ORDER BY created_at DESC LIMIT 1`,
+            [videoId],
+          );
+          const existingId = existingRes.rows[0]?.id;
+          if (existingId) {
+            await client.query(
+              'UPDATE video_shares SET access_mode = $2 WHERE id = $1',
+              [existingId, accessMode],
+            );
+            return {
+              status: 200 as const,
+              data: {
+                id: existingId,
+                token: null,
+                shareUrl: null,
+                accessMode,
+                updatedExisting: true,
+              },
+            };
+          }
+        }
+
         await client.query(
           "UPDATE video_shares SET status = 'revoked', revoked_at = now() WHERE video_id = $1 AND status = 'active'",
           [videoId],
@@ -957,10 +1109,19 @@ async function handleApi(request: Request, url: URL, env: RekfyEnv): Promise<Res
         );
         const shareId = created.rows[0]?.id;
         return shareId
-          ? { id: shareId, token: rawToken, shareUrl: `${url.origin}/v/${rawToken}`, accessMode }
+          ? {
+              status: 201 as const,
+              data: {
+                id: shareId,
+                token: rawToken,
+                shareUrl: `${url.origin}/v/${rawToken}`,
+                accessMode,
+                updatedExisting: false,
+              },
+            }
           : null;
       });
-      return share ? json({ share }, 201) : json({ error: 'not_found' }, 404);
+      return share ? json({ share: share.data }, share.status) : json({ error: 'not_found' }, 404);
     }
     if (method === 'DELETE') {
       await withUserTransaction(env, user.id, async (client) => {

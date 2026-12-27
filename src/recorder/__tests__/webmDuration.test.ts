@@ -1,5 +1,6 @@
+// @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { patchWebMDurationBytes } from '../webmDuration';
+import { fixWebMDurationBlob, patchWebMDurationBytes } from '../webmDuration';
 
 function concat(...arrays: Uint8Array[]): Uint8Array {
   const total = arrays.reduce((acc, arr) => acc + arr.length, 0);
@@ -93,5 +94,24 @@ describe('patchWebMDurationBytes', () => {
     const result = patchWebMDurationBytes(mp4Like, 10_000);
     expect(result.patched).toBe(false);
     expect(result.buffer).toBe(mp4Like);
+  });
+
+  it('patches WebM Blob > 64 KB using header-only slice without altering tail bytes', async () => {
+    const header = makeSyntheticWebM({ includeDuration: false, unknownSegmentSize: true });
+    const tail = new Uint8Array(150_000);
+    for (let i = 0; i < tail.length; i++) {
+      tail[i] = (i * 31 + 7) & 0xff;
+    }
+    const inputBytes = concat(header, tail);
+    const inputBlob = new Blob([inputBytes.buffer as ArrayBuffer], { type: 'video/webm' });
+
+    const { blob: patchedBlob, patched } = await fixWebMDurationBlob(inputBlob, 45_678);
+    expect(patched).toBe(true);
+    expect(patchedBlob.size).toBe(inputBlob.size + 11);
+
+    const outBytes = new Uint8Array(await patchedBlob.arrayBuffer());
+    expect(readDurationFloat64(outBytes.subarray(0, 1024))).toBeCloseTo(45_678, 3);
+    // Verify bytes past the 64 KB scan window match the original payload verbatim.
+    expect(outBytes.subarray(65_536 + 11)).toEqual(inputBytes.subarray(65_536));
   });
 });

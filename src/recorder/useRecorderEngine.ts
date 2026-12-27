@@ -190,6 +190,7 @@ export function useRecorderEngine() {
       await draft.updateMeta({ durationMs: finalDurationMs, title: titleRef.current });
       const rawBlob = await draft.readBlob(activeMimeRef.current);
       if (rawBlob.size === 0) {
+        await draft.close().catch(() => {});
         await deleteDraft(draft.id, draft.backend);
         draftRef.current = null;
         setError({
@@ -232,10 +233,12 @@ export function useRecorderEngine() {
         quotaTotalBytes: quota.totalBytes,
       });
 
+      await draft.close().catch(() => {});
       draftRef.current = null;
       await refreshDrafts();
       setPhase('review');
     } catch (err) {
+      await draft.close().catch(() => {});
       const mapped = mapMediaError(err, 'a finalização da gravação');
       setError({ ...mapped, code: 'STORAGE_FAILED' });
       setPhase('error');
@@ -301,6 +304,7 @@ export function useRecorderEngine() {
       });
     } catch (err) {
       releaseCaptureResources();
+      await draft.close().catch(() => {});
       await deleteDraft(draft.id, draft.backend);
       draftRef.current = null;
       setError({
@@ -317,8 +321,9 @@ export function useRecorderEngine() {
 
     recorder.ondataavailable = (event: BlobEvent) => {
       if (event.data && event.data.size > 0) {
+        const snapshotElapsedMs = getCurrentElapsedMs();
         void draft
-          .appendChunk(event.data)
+          .appendChunk(event.data, snapshotElapsedMs)
           .then(() => {
             const stats = draft.getStats();
             setTelemetry((prev) => ({
@@ -540,6 +545,10 @@ export function useRecorderEngine() {
 
   const resetError = useCallback(() => {
     releaseCaptureResources();
+    if (draftRef.current && !finalizingRef.current) {
+      void draftRef.current.close().catch(() => {});
+      draftRef.current = null;
+    }
     setError(null);
     setPhase('idle');
   }, [releaseCaptureResources]);
@@ -547,6 +556,10 @@ export function useRecorderEngine() {
   useEffect(() => {
     return () => {
       releaseCaptureResources();
+      if (draftRef.current && !finalizingRef.current) {
+        void draftRef.current.close().catch(() => {});
+        draftRef.current = null;
+      }
       revokeResultUrl();
     };
   }, [releaseCaptureResources, revokeResultUrl]);

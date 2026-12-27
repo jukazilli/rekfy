@@ -7,6 +7,7 @@ import {
   type TrailRecord,
 } from '../api/rekfyApi';
 import { ensureTrailFolder, getActiveAccessToken, type DriveFolder } from '../drive';
+import type { DriveSessionContext } from '../types/driveSession';
 import { Modal } from '../components/Modal';
 
 interface TrailsViewProps {
@@ -14,7 +15,7 @@ interface TrailsViewProps {
   readonly connection: DriveConnectionRecord | null;
   readonly driveRoot: DriveFolder | null;
   readonly trails: readonly TrailRecord[];
-  readonly onConnectDrive: () => Promise<boolean>;
+  readonly onConnectDrive: () => Promise<DriveSessionContext | null>;
   readonly onDataChanged: () => Promise<void>;
   readonly onNavigate: (path: string) => void;
 }
@@ -39,22 +40,27 @@ export function TrailsView({
     setError(null);
     setBusy(true);
     try {
-      if (!getActiveAccessToken() || !driveRoot || !connection) {
-        const ok = await onConnectDrive();
-        if (!ok) {
+      let activeToken = getActiveAccessToken();
+      let activeRoot = driveRoot;
+      let activeConn = connection;
+      if (!activeToken || !activeRoot || !activeConn) {
+        const ctx = await onConnectDrive();
+        if (!ctx) {
           setBusy(false);
           return;
         }
+        activeToken = ctx.accessToken;
+        activeRoot = ctx.rootFolder;
+        activeConn = ctx.connection ?? activeConn;
       }
-      const token = getActiveAccessToken();
-      if (!token || !driveRoot || !connection) {
+      if (!activeToken || !activeRoot || !activeConn) {
         setError('Conecte o Google Drive primeiro.');
         setBusy(false);
         return;
       }
-      const folder = await ensureTrailFolder(token, driveRoot.id, clean);
+      const folder = await ensureTrailFolder(activeToken, activeRoot.id, clean);
       const { trail } = await rekfyApi.createTrail({
-        connectionId: connection.id,
+        connectionId: activeConn.id,
         folderId: folder.id,
         title: folder.name,
       });

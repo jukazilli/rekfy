@@ -53,9 +53,17 @@ export interface VideoRecord {
 
 export interface ShareLinkResult {
   readonly id: string;
-  readonly token: string;
-  readonly shareUrl: string;
+  readonly token: string | null;
+  readonly shareUrl: string | null;
   readonly accessMode: 'anyone' | 'restricted';
+  readonly updatedExisting?: boolean;
+}
+
+export interface ActiveTrailShareState {
+  readonly id: string;
+  readonly accessMode: 'anyone' | 'restricted';
+  readonly createdAt: string;
+  readonly videoIds: readonly string[];
 }
 
 export interface PublicVideoPayload {
@@ -163,7 +171,14 @@ export const rekfyApi = {
       method: 'POST',
       body: JSON.stringify({ videoIds }),
     }),
-  shareTrail: (id: string, payload: { accessMode: 'anyone' | 'restricted'; videoIds: string[] }) =>
+  getTrailShare: (id: string) =>
+    apiJson<{ activeShare: ActiveTrailShareState | null }>(
+      `/api/v1/trails/${encodeURIComponent(id)}/share`,
+    ),
+  shareTrail: (
+    id: string,
+    payload: { accessMode: 'anyone' | 'restricted'; videoIds: string[]; rotate?: boolean },
+  ) =>
     apiJson<{ share: ShareLinkResult }>(`/api/v1/trails/${encodeURIComponent(id)}/share`, {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -205,10 +220,10 @@ export const rekfyApi = {
     }),
   deleteVideo: (id: string) =>
     apiJson<{ ok: boolean }>(`/api/v1/videos/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  shareVideo: (id: string, accessMode: 'anyone' | 'restricted') =>
+  shareVideo: (id: string, accessMode: 'anyone' | 'restricted', rotate = false) =>
     apiJson<{ share: ShareLinkResult }>(`/api/v1/videos/${encodeURIComponent(id)}/share`, {
       method: 'POST',
-      body: JSON.stringify({ accessMode }),
+      body: JSON.stringify({ accessMode, rotate }),
     }),
   revokeVideoShare: (id: string) =>
     apiJson<{ ok: boolean }>(`/api/v1/videos/${encodeURIComponent(id)}/share`, {

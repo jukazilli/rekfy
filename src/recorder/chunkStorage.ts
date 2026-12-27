@@ -20,9 +20,10 @@ const IDB_CHUNK_STORE = 'chunks';
 export interface DraftHandle {
   readonly id: string;
   readonly backend: StorageBackend;
-  appendChunk: (chunk: Blob) => Promise<void>;
+  appendChunk: (chunk: Blob, elapsedMs?: number) => Promise<void>;
   updateMeta: (patch: Partial<Pick<DraftSummary, 'title' | 'durationMs'>>) => Promise<void>;
   readBlob: (mimeType: string) => Promise<Blob>;
+  close: () => Promise<void>;
   getStats: () => { chunksWritten: number; bytesWritten: number };
 }
 
@@ -162,24 +163,53 @@ export async function createDraft(
 
       let writeChain = Promise.resolve();
       let appendOffset = 0;
+      let activeWritable: FileSystemWritableFileStream | null = null;
+      let chunksSinceFlush = 0;
+      const FLUSH_INTERVAL_CHUNKS = 15;
+
+      const flushWritable = async () => {
+        if (activeWritable) {
+          const w = activeWritable;
+          activeWritable = null;
+          chunksSinceFlush = 0;
+          await w.close();
+        }
+      };
 
       return {
         id,
         backend: 'opfs',
-        appendChunk: (chunk: Blob) => {
+        appendChunk: (chunk: Blob, elapsedMs?: number) => {
           writeChain = writeChain.then(async () => {
-            const writable = await dataFile.createWritable({ keepExistingData: true });
-            await writable.seek(appendOffset);
-            await writable.write(chunk);
-            await writable.close();
+            if (!activeWritable) {
+              activeWritable = await dataFile.createWritable({
+                keepExistingData: appendOffset > 0,
+              });
+              if (appendOffset > 0) {
+                await activeWritable.seek(appendOffset);
+              }
+            }
+            await activeWritable.write(chunk);
             appendOffset += chunk.size;
+            chunksSinceFlush += 1;
+            const nextDuration =
+              typeof elapsedMs === 'number' && elapsedMs > 0
+                ? Math.max(meta.durationMs, Math.floor(elapsedMs))
+                : meta.durationMs;
             meta = {
               ...meta,
               bytesWritten: appendOffset,
               chunksWritten: meta.chunksWritten + 1,
               chunkCount: meta.chunkCount + 1,
+              durationMs: nextDuration,
             };
-            await writeOpfsMeta(draftDir, meta);
+            const isFirstChunk = meta.chunksWritten === 1;
+            if (chunksSinceFlush >= FLUSH_INTERVAL_CHUNKS) {
+              await flushWritable();
+              await writeOpfsMeta(draftDir, meta);
+            } else if (isFirstChunk) {
+              await writeOpfsMeta(draftDir, meta);
+            }
           });
           return writeChain;
         },
@@ -192,8 +222,16 @@ export async function createDraft(
         },
         readBlob: async (fallbackMime: string) => {
           await writeChain;
+          await flushWritable();
           const file = await dataFile.getFile();
           return file.slice(0, file.size, fallbackMime || meta.mimeType || 'video/webm');
+        },
+        close: () => {
+          writeChain = writeChain.then(async () => {
+            await flushWritable();
+            await writeOpfsMeta(draftDir, meta);
+          });
+          return writeChain;
         },
         getStats: () => ({
           chunksWritten: meta.chunksWritten,
@@ -214,18 +252,25 @@ export async function createDraft(
 
     let writeChain = Promise.resolve();
     let seq = 0;
+    let closed = false;
 
     return {
       id,
       backend: 'indexeddb',
-      appendChunk: (chunk: Blob) => {
+      appendChunk: (chunk: Blob, elapsedMs?: number) => {
         writeChain = writeChain.then(async () => {
+          if (closed) return;
           const index = seq++;
+          const nextDuration =
+            typeof elapsedMs === 'number' && elapsedMs > 0
+              ? Math.max(meta.durationMs, Math.floor(elapsedMs))
+              : meta.durationMs;
           meta = {
             ...meta,
             bytesWritten: meta.bytesWritten + chunk.size,
             chunksWritten: meta.chunksWritten + 1,
             chunkCount: seq,
+            durationMs: nextDuration,
           };
           const tx = db.transaction([IDB_CHUNK_STORE, IDB_META_STORE], 'readwrite');
           tx.objectStore(IDB_CHUNK_STORE).put({
@@ -241,6 +286,7 @@ export async function createDraft(
       },
       updateMeta: (patch) => {
         writeChain = writeChain.then(async () => {
+          if (closed) return;
           meta = { ...meta, ...patch };
           const tx = db.transaction(IDB_META_STORE, 'readwrite');
           tx.objectStore(IDB_META_STORE).put(meta);
@@ -250,6 +296,10 @@ export async function createDraft(
       },
       readBlob: async (fallbackMime: string) => {
         await writeChain;
+        if (closed) {
+          const recovered = await loadDraftBlob(meta);
+          return recovered ?? new Blob([], { type: fallbackMime || meta.mimeType || 'video/webm' });
+        }
         const tx = db.transaction(IDB_CHUNK_STORE, 'readonly');
         const idx = tx.objectStore(IDB_CHUNK_STORE).index('draftId');
         const rows = (await idbRequest(idx.getAll(id))) as Array<{ index: number; blob: Blob }>;
@@ -258,6 +308,14 @@ export async function createDraft(
           rows.map((r) => r.blob),
           { type: fallbackMime || meta.mimeType || 'video/webm' },
         );
+      },
+      close: () => {
+        writeChain = writeChain.then(async () => {
+          if (closed) return;
+          closed = true;
+          db.close();
+        });
+        return writeChain;
       },
       getStats: () => ({
         chunksWritten: meta.chunksWritten,
@@ -274,13 +332,18 @@ export async function createDraft(
   return {
     id,
     backend: 'memory',
-    appendChunk: async (chunk: Blob) => {
+    appendChunk: async (chunk: Blob, elapsedMs?: number) => {
       chunks.push(chunk);
+      const nextDuration =
+        typeof elapsedMs === 'number' && elapsedMs > 0
+          ? Math.max(meta.durationMs, Math.floor(elapsedMs))
+          : meta.durationMs;
       meta = {
         ...meta,
         bytesWritten: meta.bytesWritten + chunk.size,
         chunksWritten: meta.chunksWritten + 1,
         chunkCount: chunks.length,
+        durationMs: nextDuration,
       };
       memoryDrafts.set(id, { meta, chunks });
     },
@@ -290,6 +353,7 @@ export async function createDraft(
     },
     readBlob: async (fallbackMime: string) =>
       new Blob(chunks, { type: fallbackMime || meta.mimeType || 'video/webm' }),
+    close: async () => {},
     getStats: () => ({
       chunksWritten: meta.chunksWritten,
       bytesWritten: meta.bytesWritten,

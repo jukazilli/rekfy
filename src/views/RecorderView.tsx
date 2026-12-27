@@ -43,6 +43,7 @@ import {
   type ResumableSessionState,
 } from '../drive';
 import { RECORDING_CONFIG, useRecorderEngine, type CaptureOptions } from '../recorder';
+import type { DriveSessionContext } from '../types/driveSession';
 import { formatBytes, formatClock, safeFileName } from '../utils/format';
 import { Modal } from '../components/Modal';
 
@@ -55,7 +56,7 @@ interface RecorderViewProps {
   readonly driveRoot: DriveFolder | null;
   readonly driveUnassigned: DriveFolder | null;
   readonly initialTrailId?: string | null;
-  readonly onConnectDrive: () => Promise<boolean>;
+  readonly onConnectDrive: () => Promise<DriveSessionContext | null>;
   readonly onRefreshQuota: () => Promise<void>;
   readonly onDataChanged: () => Promise<void>;
   readonly onNavigate: (path: string) => void;
@@ -84,6 +85,10 @@ export function RecorderView({
   const [titleInput, setTitleInput] = useState('Demonstração ERP');
   const [selectedTrailId, setSelectedTrailId] = useState<string>(initialTrailId ?? '');
   const [confirmDiscard, setConfirmDiscard] = useState(false);
+
+  useEffect(() => {
+    setSelectedTrailId(initialTrailId ?? '');
+  }, [initialTrailId]);
   const liveVideoRef = useRef<HTMLVideoElement | null>(null);
 
   // Inline create trail modal
@@ -137,21 +142,25 @@ export function RecorderView({
   const handleCreateTrailInline = async () => {
     const name = newTrailTitle.trim();
     if (!name) return;
-    const token = getActiveAccessToken();
-    if (!token || !driveRoot || !connection) {
-      const ok = await onConnectDrive();
-      if (!ok) return;
+    let activeToken = getActiveAccessToken();
+    let activeRoot = driveRoot;
+    let activeConn = connection;
+    if (!activeToken || !activeRoot || !activeConn) {
+      const ctx = await onConnectDrive();
+      if (!ctx) return;
+      activeToken = ctx.accessToken;
+      activeRoot = ctx.rootFolder;
+      activeConn = ctx.connection ?? activeConn;
     }
-    const activeToken = getActiveAccessToken();
-    if (!activeToken || !driveRoot || !connection) {
+    if (!activeToken || !activeRoot || !activeConn) {
       setUploadMsg({ kind: 'warn', text: 'Conecte o Google Drive para criar uma trilha.' });
       return;
     }
     setTrailBusy(true);
     try {
-      const folder = await ensureTrailFolder(activeToken, driveRoot.id, name);
+      const folder = await ensureTrailFolder(activeToken, activeRoot.id, name);
       const { trail } = await rekfyApi.createTrail({
-        connectionId: connection.id,
+        connectionId: activeConn.id,
         folderId: folder.id,
         title: folder.name,
       });
@@ -201,16 +210,21 @@ export function RecorderView({
       });
       return;
     }
-    if (!driveConnected || !getActiveAccessToken()) {
-      const ok = await onConnectDrive();
-      if (!ok) return;
+    let token = getActiveAccessToken();
+    let activeUnassigned = driveUnassigned;
+    let activeConn = connection;
+    if (!driveConnected || !token || !activeUnassigned || !activeConn) {
+      const ctx = await onConnectDrive();
+      if (!ctx) return;
+      token = ctx.accessToken;
+      activeUnassigned = ctx.unassignedFolder;
+      activeConn = ctx.connection ?? activeConn;
     }
-    const token = getActiveAccessToken();
     if (!token) return;
 
     const chosenTrail = trails.find((t) => t.id === selectedTrailId) ?? null;
-    const targetFolderId = chosenTrail?.folder_id ?? driveUnassigned?.id;
-    if (!targetFolderId || !connection) {
+    const targetFolderId = chosenTrail?.folder_id ?? activeUnassigned?.id;
+    if (!targetFolderId || !activeConn) {
       setUploadMsg({
         kind: 'warn',
         text: 'Aguarde a vinculação da pasta Rekfy no Google Drive ou reconecte sua conta.',
@@ -231,7 +245,7 @@ export function RecorderView({
         const status = await queryResumableOffset(session, abortCtrl.signal);
         if (status.completedFile) {
           const { video } = await rekfyApi.createVideo({
-            connectionId: connection.id,
+            connectionId: activeConn.id,
             trailId: chosenTrail?.id ?? null,
             providerFileId: status.completedFile.id,
             resourceKey: status.completedFile.resourceKey,
@@ -279,7 +293,7 @@ export function RecorderView({
       });
 
       const { video } = await rekfyApi.createVideo({
-        connectionId: connection.id,
+        connectionId: activeConn.id,
         trailId: chosenTrail?.id ?? null,
         providerFileId: file.id,
         resourceKey: file.resourceKey,
@@ -323,21 +337,19 @@ export function RecorderView({
       let effectiveMode = mode;
       let policyWarning = '';
       if (mode === 'anyone') {
-        const token = getActiveAccessToken();
-        if (!token) {
-          const ok = await onConnectDrive();
-          if (!ok) {
+        let activeToken = getActiveAccessToken();
+        if (!activeToken) {
+          const ctx = await onConnectDrive();
+          if (!ctx) {
             setShareBusy(false);
             return;
           }
+          activeToken = ctx.accessToken;
         }
-        const activeToken = getActiveAccessToken();
-        if (activeToken) {
-          const perm = await publishDriveFile(activeToken, savedVideo.provider_file_id);
-          if (!perm.ok) {
-            effectiveMode = 'restricted';
-            policyWarning = ` (${perm.message})`;
-          }
+        const perm = await publishDriveFile(activeToken, savedVideo.provider_file_id);
+        if (!perm.ok) {
+          effectiveMode = 'restricted';
+          policyWarning = ` (${perm.message})`;
         }
       }
       const { share } = await rekfyApi.shareVideo(savedVideo.id, effectiveMode);
@@ -704,27 +716,34 @@ export function RecorderView({
                   </div>
                   {shareResult ? (
                     <>
-                      <input className="rk-input" readOnly value={shareResult.shareUrl} />
+                      {shareResult.shareUrl && (
+                        <input className="rk-input" readOnly value={shareResult.shareUrl} />
+                      )}
                       <div className="rk-row">
-                        <button
-                          type="button"
-                          className="rk-btn rk-btn--outline"
-                          onClick={() => {
-                            void navigator.clipboard?.writeText(shareResult.shareUrl);
-                            setCopied(true);
-                          }}
-                        >
-                          {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-                          <span>{copied ? 'Copiado!' : 'Copiar'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="rk-btn rk-btn--primary"
-                          onClick={() => onNavigate(`/v/${shareResult.token}`)}
-                        >
-                          <ExternalLink size={15} aria-hidden="true" />
-                          <span>Abrir</span>
-                        </button>
+                        {shareResult.shareUrl && (
+                          <button
+                            type="button"
+                            className="rk-btn rk-btn--outline"
+                            onClick={() => {
+                              if (!shareResult.shareUrl) return;
+                              void navigator.clipboard?.writeText(shareResult.shareUrl);
+                              setCopied(true);
+                            }}
+                          >
+                            {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                            <span>{copied ? 'Copiado!' : 'Copiar'}</span>
+                          </button>
+                        )}
+                        {shareResult.token && (
+                          <button
+                            type="button"
+                            className="rk-btn rk-btn--primary"
+                            onClick={() => onNavigate(`/v/${shareResult.token}`)}
+                          >
+                            <ExternalLink size={15} aria-hidden="true" />
+                            <span>Abrir</span>
+                          </button>
+                        )}
                       </div>
                     </>
                   ) : (

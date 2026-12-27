@@ -1,6 +1,7 @@
 import { HardDrive, LogIn, LogOut, RefreshCw } from 'lucide-react';
 import { rekfyApi, type AuthState, type DriveConnectionRecord } from '../api/rekfyApi';
 import type { DriveFolder, DriveStorageQuota } from '../drive';
+import type { DriveSessionContext } from '../types/driveSession';
 import { formatBytes } from '../utils/format';
 
 interface SettingsViewProps {
@@ -11,7 +12,7 @@ interface SettingsViewProps {
   readonly driveQuota: DriveStorageQuota | null;
   readonly driveRoot: DriveFolder | null;
   readonly backendBadge: string | null;
-  readonly onConnectDrive: () => Promise<boolean>;
+  readonly onConnectDrive: () => Promise<DriveSessionContext | null>;
   readonly onRefreshQuota: () => Promise<void>;
   readonly onDisconnectDrive: () => Promise<void>;
   readonly onLogout: () => Promise<void>;

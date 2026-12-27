@@ -27,6 +27,7 @@ import {
   type DriveFolder,
 } from '../drive';
 import { formatClock } from '../utils/format';
+import type { DriveSessionContext } from '../types/driveSession';
 import { Modal } from '../components/Modal';
 
 interface VideosViewProps {
@@ -34,7 +35,7 @@ interface VideosViewProps {
   readonly videos: readonly VideoRecord[];
   readonly trails: readonly TrailRecord[];
   readonly driveUnassigned: DriveFolder | null;
-  readonly onConnectDrive: () => Promise<boolean>;
+  readonly onConnectDrive: () => Promise<DriveSessionContext | null>;
   readonly onDataChanged: () => Promise<void>;
   readonly onNavigate: (path: string) => void;
 }
@@ -70,11 +71,16 @@ export function VideosView({
 
   const [deleteTarget, setDeleteTarget] = useState<{ video: VideoRecord; trashDrive: boolean } | null>(null);
 
-  const ensureDriveToken = async (): Promise<string | null> => {
+  const ensureDriveSession = async (
+    requireUnassigned = false,
+  ): Promise<{ accessToken: string; unassignedFolderId: string | null } | null> => {
     const existing = getActiveAccessToken();
-    if (existing) return existing;
-    const ok = await onConnectDrive();
-    return ok ? getActiveAccessToken() : null;
+    if (existing && (!requireUnassigned || driveUnassigned?.id)) {
+      return { accessToken: existing, unassignedFolderId: driveUnassigned?.id ?? null };
+    }
+    const ctx = await onConnectDrive();
+    if (!ctx) return null;
+    return { accessToken: ctx.accessToken, unassignedFolderId: ctx.unassignedFolder.id };
   };
 
   const trailName = (id: string | null) => trails.find((t) => t.id === id)?.title ?? 'Sem trilha';
@@ -83,14 +89,19 @@ export function VideosView({
     if (!renameTarget || !renameValue.trim()) return;
     setBusy(true);
     try {
-      const token = await ensureDriveToken();
-      if (token) {
-        await renameDriveItem(token, renameTarget.provider_file_id, renameValue.trim());
+      const session = await ensureDriveSession(false);
+      if (!session) {
+        setNotice({
+          kind: 'warn',
+          text: 'Autorização do Google Drive necessária para renomear o arquivo.',
+        });
+        return;
       }
+      await renameDriveItem(session.accessToken, renameTarget.provider_file_id, renameValue.trim());
       await rekfyApi.updateVideo(renameTarget.id, { title: renameValue.trim() });
       await onDataChanged();
       setRenameTarget(null);
-      setNotice({ kind: 'success', text: 'Título atualizado.' });
+      setNotice({ kind: 'success', text: 'Título atualizado no Drive e na Rekfy.' });
     } catch (err) {
       setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao renomear.' });
     } finally {
@@ -102,14 +113,27 @@ export function VideosView({
     if (!moveTarget) return;
     setBusy(true);
     try {
-      const token = await ensureDriveToken();
       const destTrail = trails.find((t) => t.id === moveTrailId) ?? null;
       const oldTrail = trails.find((t) => t.id === moveTarget.trail_id) ?? null;
-      const addParent = destTrail?.folder_id ?? driveUnassigned?.id;
-      const removeParent = oldTrail?.folder_id ?? driveUnassigned?.id;
-      if (token && addParent) {
-        await moveDriveFile(token, moveTarget.provider_file_id, addParent, removeParent);
+      const needsUnassigned = !destTrail || !oldTrail;
+      const session = await ensureDriveSession(needsUnassigned);
+      if (!session) {
+        setNotice({
+          kind: 'warn',
+          text: 'Autorização do Google Drive necessária para mover o arquivo.',
+        });
+        return;
       }
+      const addParent = destTrail?.folder_id ?? session.unassignedFolderId;
+      const removeParent = oldTrail?.folder_id ?? session.unassignedFolderId ?? undefined;
+      if (!addParent) {
+        setNotice({
+          kind: 'warn',
+          text: 'Não foi possível localizar a pasta de destino no Google Drive.',
+        });
+        return;
+      }
+      await moveDriveFile(session.accessToken, moveTarget.provider_file_id, addParent, removeParent);
       await rekfyApi.updateVideo(moveTarget.id, { trailId: destTrail?.id ?? null });
       await onDataChanged();
       setMoveTarget(null);
@@ -121,26 +145,40 @@ export function VideosView({
     }
   };
 
-  const handlePublish = async () => {
+  const handlePublish = async (rotate = false) => {
     if (!shareTarget) return;
     setBusy(true);
     try {
       let effectiveMode = shareMode;
       let warning = '';
       if (shareMode === 'anyone') {
-        const token = await ensureDriveToken();
-        if (token) {
-          const perm = await publishDriveFile(token, shareTarget.provider_file_id);
-          if (!perm.ok) {
-            effectiveMode = 'restricted';
-            warning = ` (${perm.message})`;
-          }
+        const session = await ensureDriveSession(false);
+        if (!session) {
+          setNotice({
+            kind: 'warn',
+            text: "Autorização do Google Drive necessária para publicar como 'Qualquer pessoa com o link'.",
+          });
+          return;
+        }
+        const perm = await publishDriveFile(session.accessToken, shareTarget.provider_file_id);
+        if (!perm.ok) {
+          effectiveMode = 'restricted';
+          warning = ` (${perm.message})`;
         }
       }
-      const { share } = await rekfyApi.shareVideo(shareTarget.id, effectiveMode);
-      setShareCreated(share);
+      const { share } = await rekfyApi.shareVideo(shareTarget.id, effectiveMode, rotate);
       await onDataChanged();
-      setNotice({ kind: warning ? 'warn' : 'success', text: `Link gerado${warning}` });
+      if (share.updatedExisting || !share.shareUrl) {
+        setShareCreated(null);
+        setShareTarget(null);
+        setNotice({
+          kind: warning ? 'warn' : 'success',
+          text: `Acesso atualizado mantendo o mesmo link${warning}`,
+        });
+      } else {
+        setShareCreated(share);
+        setNotice({ kind: warning ? 'warn' : 'success', text: `Link gerado${warning}` });
+      }
     } catch (err) {
       setNotice({ kind: 'error', text: err instanceof Error ? err.message : 'Falha ao compartilhar.' });
     } finally {
@@ -171,12 +209,12 @@ export function VideosView({
     setBusy(true);
     try {
       if (deleteTarget.trashDrive) {
-        const token = await ensureDriveToken();
-        if (!token) {
+        const session = await ensureDriveSession(false);
+        if (!session) {
           setBusy(false);
           return;
         }
-        await trashDriveFile(token, deleteTarget.video.provider_file_id);
+        await trashDriveFile(session.accessToken, deleteTarget.video.provider_file_id);
       }
       await rekfyApi.deleteVideo(deleteTarget.video.id);
       await onDataChanged();
@@ -393,34 +431,47 @@ export function VideosView({
                 >
                   Desativar link
                 </button>
-                <button
-                  type="button"
-                  className="rk-btn rk-btn--primary"
-                  onClick={() => {
-                    setShareTarget(null);
-                    onNavigate(`/v/${shareCreated.token}`);
-                  }}
-                >
-                  Abrir como espectador
-                </button>
+                {shareCreated.token && (
+                  <button
+                    type="button"
+                    className="rk-btn rk-btn--primary"
+                    onClick={() => {
+                      const tok = shareCreated.token;
+                      setShareTarget(null);
+                      if (tok) onNavigate(`/v/${tok}`);
+                    }}
+                  >
+                    Abrir como espectador
+                  </button>
+                )}
               </>
             ) : (
               <>
                 {shareTarget.has_active_share && (
-                  <button
-                    type="button"
-                    className="rk-btn rk-btn--danger"
-                    disabled={busy}
-                    onClick={() => void handleRevoke(shareTarget)}
-                  >
-                    Revogar link atual
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className="rk-btn rk-btn--danger"
+                      disabled={busy}
+                      onClick={() => void handleRevoke(shareTarget)}
+                    >
+                      Revogar link atual
+                    </button>
+                    <button
+                      type="button"
+                      className="rk-btn rk-btn--outline"
+                      disabled={busy}
+                      onClick={() => void handlePublish(true)}
+                    >
+                      Gerar novo link
+                    </button>
+                  </>
                 )}
                 <button type="button" className="rk-btn rk-btn--outline" onClick={() => setShareTarget(null)}>
                   Cancelar
                 </button>
-                <button type="button" className="rk-btn rk-btn--primary" disabled={busy} onClick={() => void handlePublish()}>
-                  Gerar link
+                <button type="button" className="rk-btn rk-btn--primary" disabled={busy} onClick={() => void handlePublish(false)}>
+                  {shareTarget.has_active_share ? 'Atualizar acesso (manter link)' : 'Gerar link'}
                 </button>
               </>
             )
@@ -429,18 +480,23 @@ export function VideosView({
           {shareCreated ? (
             <>
               <div className="rk-alert rk-alert--success">Link opaco gerado com sucesso.</div>
-              <input className="rk-input" readOnly value={shareCreated.shareUrl} />
-              <button
-                type="button"
-                className="rk-btn rk-btn--outline"
-                onClick={() => {
-                  void navigator.clipboard?.writeText(shareCreated.shareUrl);
-                  setCopied(true);
-                }}
-              >
-                {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
-                <span>{copied ? 'Copiado!' : 'Copiar link'}</span>
-              </button>
+              {shareCreated.shareUrl && (
+                <>
+                  <input className="rk-input" readOnly value={shareCreated.shareUrl} />
+                  <button
+                    type="button"
+                    className="rk-btn rk-btn--outline"
+                    onClick={() => {
+                      if (!shareCreated.shareUrl) return;
+                      void navigator.clipboard?.writeText(shareCreated.shareUrl);
+                      setCopied(true);
+                    }}
+                  >
+                    {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+                    <span>{copied ? 'Copiado!' : 'Copiar link'}</span>
+                  </button>
+                </>
+              )}
             </>
           ) : (
             <>

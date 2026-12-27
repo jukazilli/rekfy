@@ -16,6 +16,7 @@ const ID_DURATION = 0x4489;
 const ID_CLUSTER = 0x1f43b675;
 
 const DEFAULT_TIMECODE_SCALE = 1_000_000; // 1 ms in nanoseconds
+const WEBM_HEADER_SCAN_BYTES = 65_536;
 
 interface VintResult {
   readonly value: number;
@@ -113,60 +114,64 @@ export interface PatchDurationResult {
 
 /**
  * Patches or injects the EBML Duration field inside Segment > Info.
- * Safe on buffers up to several hundred megabytes; only parses the container
- * header up to the end of Segment > Info (typically < 4 KB).
+ * Only parses and copies the header slice provided (typically <= 64 KB),
+ * making it safe for multi-hundred-megabyte WebM recordings.
  */
-export function patchWebMDurationBytes(input: Uint8Array, durationMs: number): PatchDurationResult {
-  if (!Number.isFinite(durationMs) || durationMs <= 0 || input.length < 32) {
-    return { buffer: input, patched: false };
+function patchWebMDurationHeader(head: Uint8Array, durationMs: number): PatchDurationResult {
+  if (!Number.isFinite(durationMs) || durationMs <= 0 || head.length < 32) {
+    return { buffer: head, patched: false };
   }
-  if (!isWebMHeader(input)) {
-    return { buffer: input, patched: false };
+  if (!isWebMHeader(head)) {
+    return { buffer: head, patched: false };
   }
 
-  const ebmlId = readElementId(input, 0);
-  if (!ebmlId) return { buffer: input, patched: false };
-  const ebmlSize = readVintSize(input, ebmlId.length);
-  if (!ebmlSize || ebmlSize.unknown) return { buffer: input, patched: false };
+  const ebmlId = readElementId(head, 0);
+  if (!ebmlId) return { buffer: head, patched: false };
+  const ebmlSize = readVintSize(head, ebmlId.length);
+  if (!ebmlSize || ebmlSize.unknown) return { buffer: head, patched: false };
 
   const segmentOffset = ebmlId.length + ebmlSize.length + ebmlSize.value;
-  const segId = readElementId(input, segmentOffset);
-  if (!segId || segId.id !== ID_SEGMENT) return { buffer: input, patched: false };
+  const segId = readElementId(head, segmentOffset);
+  if (!segId || segId.id !== ID_SEGMENT) return { buffer: head, patched: false };
 
   const segSizeOffset = segmentOffset + segId.length;
-  const segSize = readVintSize(input, segSizeOffset);
-  if (!segSize) return { buffer: input, patched: false };
+  const segSize = readVintSize(head, segSizeOffset);
+  if (!segSize) return { buffer: head, patched: false };
 
   const segDataOffset = segSizeOffset + segSize.length;
   const segEnd = segSize.unknown
-    ? input.length
-    : Math.min(input.length, segDataOffset + segSize.value);
+    ? head.length
+    : Math.min(head.length, segDataOffset + segSize.value);
 
   // Scan top-level children of Segment to locate Info (0x1549A966).
   let pos = segDataOffset;
   let infoOffset = -1;
   while (pos < segEnd) {
-    const childId = readElementId(input, pos);
+    const childId = readElementId(head, pos);
     if (!childId) break;
     if (childId.id === ID_INFO) {
       infoOffset = pos;
       break;
     }
     if (childId.id === ID_CLUSTER) break; // Info always precedes Clusters.
-    const childSize = readVintSize(input, pos + childId.length);
+    const childSize = readVintSize(head, pos + childId.length);
     if (!childSize || childSize.unknown) break;
     pos = pos + childId.length + childSize.length + childSize.value;
   }
 
-  if (infoOffset === -1) return { buffer: input, patched: false };
+  if (infoOffset === -1) return { buffer: head, patched: false };
 
-  const infoId = readElementId(input, infoOffset);
-  if (!infoId) return { buffer: input, patched: false };
+  const infoId = readElementId(head, infoOffset);
+  if (!infoId) return { buffer: head, patched: false };
   const infoSizeOffset = infoOffset + infoId.length;
-  const infoSize = readVintSize(input, infoSizeOffset);
-  if (!infoSize) return { buffer: input, patched: false };
+  const infoSize = readVintSize(head, infoSizeOffset);
+  if (!infoSize) return { buffer: head, patched: false };
 
   const infoDataOffset = infoSizeOffset + infoSize.length;
+  // Never truncate a finite Info section if the header slice ended before Info.
+  if (!infoSize.unknown && infoDataOffset + infoSize.value > head.length) {
+    return { buffer: head, patched: false };
+  }
   const infoEnd = infoSize.unknown
     ? segEnd
     : Math.min(segEnd, infoDataOffset + infoSize.value);
@@ -178,7 +183,7 @@ export function patchWebMDurationBytes(input: Uint8Array, durationMs: number): P
 
   let cursor = infoDataOffset;
   while (cursor < infoEnd) {
-    const elId = readElementId(input, cursor);
+    const elId = readElementId(head, cursor);
     if (!elId) break;
     // Stop when unknown-size Info hits next Segment-level sibling.
     if (
@@ -187,14 +192,14 @@ export function patchWebMDurationBytes(input: Uint8Array, durationMs: number): P
     ) {
       break;
     }
-    const elSize = readVintSize(input, cursor + elId.length);
+    const elSize = readVintSize(head, cursor + elId.length);
     if (!elSize || elSize.unknown) break;
     const dataOffset = cursor + elId.length + elSize.length;
     const next = dataOffset + elSize.value;
-    if (next > input.length) break;
+    if (next > head.length) break;
 
     if (elId.id === ID_TIMECODE_SCALE && elSize.value >= 1 && elSize.value <= 8) {
-      const parsed = readUintBE(input, dataOffset, elSize.value);
+      const parsed = readUintBE(head, dataOffset, elSize.value);
       if (parsed > 0) timecodeScale = parsed;
     } else if (elId.id === ID_DURATION && (elSize.value === 4 || elSize.value === 8)) {
       durationDataOffset = dataOffset;
@@ -209,7 +214,7 @@ export function patchWebMDurationBytes(input: Uint8Array, durationMs: number): P
 
   // Case 1: Duration element already present — overwrite in place (zero shift).
   if (durationDataOffset !== -1) {
-    const copy = input.slice();
+    const copy = head.slice();
     const view = new DataView(copy.buffer, copy.byteOffset, copy.byteLength);
     if (durationDataLen === 8) {
       view.setFloat64(durationDataOffset, durationValue, false);
@@ -232,7 +237,7 @@ export function patchWebMDurationBytes(input: Uint8Array, durationMs: number): P
     if (!newInfoSizeBytes) {
       newInfoSizeLen = Math.min(8, infoSize.length + 1);
       newInfoSizeBytes = encodeVintSizeFixed(targetInfoSize, newInfoSizeLen);
-      if (!newInfoSizeBytes) return { buffer: input, patched: false };
+      if (!newInfoSizeBytes) return { buffer: head, patched: false };
     }
   }
 
@@ -243,30 +248,34 @@ export function patchWebMDurationBytes(input: Uint8Array, durationMs: number): P
   let newSegSizeBytes: Uint8Array | null = null;
   if (!segSize.unknown) {
     newSegSizeBytes = encodeVintSizeFixed(segSize.value + totalGrowth, segSize.length);
-    if (!newSegSizeBytes) return { buffer: input, patched: false };
+    if (!newSegSizeBytes) return { buffer: head, patched: false };
   }
 
-  const out = new Uint8Array(input.length + totalGrowth);
+  const out = new Uint8Array(head.length + totalGrowth);
   // Copy up to Info size bytes.
-  out.set(input.subarray(0, infoSizeOffset), 0);
+  out.set(head.subarray(0, infoSizeOffset), 0);
   if (newSegSizeBytes) {
     out.set(newSegSizeBytes, segSizeOffset);
   }
   if (newInfoSizeBytes) {
     out.set(newInfoSizeBytes, infoSizeOffset);
   } else {
-    out.set(input.subarray(infoSizeOffset, infoDataOffset), infoSizeOffset);
+    out.set(head.subarray(infoSizeOffset, infoDataOffset), infoSizeOffset);
   }
 
   const infoDataDest = infoSizeOffset + newInfoSizeLen;
-  out.set(input.subarray(infoDataOffset, infoChildrenEnd), infoDataDest);
+  out.set(head.subarray(infoDataOffset, infoChildrenEnd), infoDataDest);
   out.set(durationEl, infoDataDest + (infoChildrenEnd - infoDataOffset));
   out.set(
-    input.subarray(infoChildrenEnd),
+    head.subarray(infoChildrenEnd),
     infoDataDest + (infoChildrenEnd - infoDataOffset) + delta,
   );
 
   return { buffer: out, patched: true };
+}
+
+export function patchWebMDurationBytes(input: Uint8Array, durationMs: number): PatchDurationResult {
+  return patchWebMDurationHeader(input, durationMs);
 }
 
 export async function fixWebMDurationBlob(
@@ -277,15 +286,20 @@ export async function fixWebMDurationBlob(
     return { blob, patched: false };
   }
   try {
-    const ab = await blob.arrayBuffer();
-    const patched = patchWebMDurationBytes(new Uint8Array(ab), durationMs);
+    const scanLen = Math.min(blob.size, WEBM_HEADER_SCAN_BYTES);
+    const headBytes = new Uint8Array(await blob.slice(0, scanLen).arrayBuffer());
+    const patched = patchWebMDurationHeader(headBytes, durationMs);
     if (!patched.patched) {
       return { blob, patched: false };
     }
-    const copy = new Uint8Array(patched.buffer.byteLength);
-    copy.set(patched.buffer);
+    const headCopy = new Uint8Array(patched.buffer.byteLength);
+    headCopy.set(patched.buffer);
+    const parts: BlobPart[] = [headCopy.buffer];
+    if (blob.size > scanLen) {
+      parts.push(blob.slice(scanLen));
+    }
     return {
-      blob: new Blob([copy.buffer], { type: blob.type || 'video/webm' }),
+      blob: new Blob(parts, { type: blob.type || 'video/webm' }),
       patched: true,
     };
   } catch {

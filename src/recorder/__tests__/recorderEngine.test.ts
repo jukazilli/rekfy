@@ -136,21 +136,26 @@ describe('MediaStreamController', () => {
 });
 
 describe('chunkStorage progressive persistence (memory fallback in jsdom)', () => {
-  it('persists chunks incrementally, recovers draft, and deletes cleanly', async () => {
+  it('persists chunks incrementally with progressive durationMs, recovers draft, closes and deletes cleanly', async () => {
     const draft = await createDraft('Teste chunk', 'video/webm', 'memory');
-    await draft.appendChunk(new Blob([new Uint8Array([1, 2, 3])], { type: 'video/webm' }));
-    await draft.appendChunk(new Blob([new Uint8Array([4, 5, 6, 7])], { type: 'video/webm' }));
-    await draft.updateMeta({ durationMs: 2500 });
+    await draft.appendChunk(new Blob([new Uint8Array([1, 2, 3])], { type: 'video/webm' }), 1100);
+    await draft.appendChunk(new Blob([new Uint8Array([4, 5, 6, 7])], { type: 'video/webm' }), 2450);
 
     expect(draft.getStats()).toEqual({ chunksWritten: 2, bytesWritten: 7 });
 
     const drafts = await listDrafts();
     const found = drafts.find((d) => d.id === draft.id);
     expect(found).toBeDefined();
-    expect(found?.durationMs).toBe(2500);
+    expect(found?.durationMs).toBe(2450);
+
+    await draft.updateMeta({ durationMs: 2500 });
+    const updatedDrafts = await listDrafts();
+    expect(updatedDrafts.find((d) => d.id === draft.id)?.durationMs).toBe(2500);
 
     const recovered = await loadDraftBlob(found!);
     expect(recovered?.size).toBe(7);
+
+    await draft.close();
 
     await deleteDraft(draft.id, draft.backend);
     const afterDelete = await listDrafts();
