@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+Allow: /blog
+Allow: /media/
 Allow: /privacidade
 Allow: /termos
 Disallow: /api/

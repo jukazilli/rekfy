@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
   rekfyApi,
   type AuthState,
@@ -7,29 +7,44 @@ import {
   type TrailRecord,
   type VideoRecord,
 } from './api/rekfyApi';
-import {
-  clearMemoryAuth,
-  disconnectDriveAuth,
-  ensureRootFolder,
-  ensureUnassignedFolder,
-  getActiveAccessToken,
-  getGoogleDriveAbout,
-  requestDriveAccessToken,
-  type DriveFolder,
-  type DriveStorageQuota,
-} from './drive';
+import type { DriveFolder, DriveStorageQuota } from './drive';
 import { PublicLayout, WorkspaceLayout } from './components/Layout';
 import { LandingView } from './views/LandingView';
-import { WorkspaceHomeView } from './views/WorkspaceHomeView';
-import { RecorderView } from './views/RecorderView';
-import { VideosView } from './views/VideosView';
-import { TrailsView } from './views/TrailsView';
-import { TrailDetailView } from './views/TrailDetailView';
-import { ViewerView } from './views/ViewerView';
-import { LibraryView } from './views/LibraryView';
-import { SettingsView } from './views/SettingsView';
+
+const WorkspaceHomeView = lazy(() =>
+  import('./views/WorkspaceHomeView').then((m) => ({ default: m.WorkspaceHomeView })),
+);
+const RecorderView = lazy(() =>
+  import('./views/RecorderView').then((m) => ({ default: m.RecorderView })),
+);
+const VideosView = lazy(() =>
+  import('./views/VideosView').then((m) => ({ default: m.VideosView })),
+);
+const TrailsView = lazy(() =>
+  import('./views/TrailsView').then((m) => ({ default: m.TrailsView })),
+);
+const TrailDetailView = lazy(() =>
+  import('./views/TrailDetailView').then((m) => ({ default: m.TrailDetailView })),
+);
+const ViewerView = lazy(() =>
+  import('./views/ViewerView').then((m) => ({ default: m.ViewerView })),
+);
+const LibraryView = lazy(() =>
+  import('./views/LibraryView').then((m) => ({ default: m.LibraryView })),
+);
+const SettingsView = lazy(() =>
+  import('./views/SettingsView').then((m) => ({ default: m.SettingsView })),
+);
 
 const ANON_AUTH: AuthState = { authenticated: false, user: null, ssoBound: false };
+
+function RouteFallback() {
+  return (
+    <div className="rk-empty">
+      <p>Carregando...</p>
+    </div>
+  );
+}
 
 export function App() {
   const [path, setPath] = useState<string>(() => window.location.pathname || '/');
@@ -111,6 +126,7 @@ export function App() {
   }, [loadWorkspaceData]);
 
   const refreshDriveQuota = useCallback(async () => {
+    const { getActiveAccessToken, getGoogleDriveAbout } = await import('./drive');
     const token = getActiveAccessToken();
     if (!token) return;
     try {
@@ -124,6 +140,15 @@ export function App() {
 
   const handleConnectDrive = useCallback(async (): Promise<boolean> => {
     setGlobalNotice(null);
+    const {
+      clearMemoryAuth,
+      ensureRootFolder,
+      ensureUnassignedFolder,
+      getActiveAccessToken,
+      getGoogleDriveAbout,
+      requestDriveAccessToken,
+    } = await import('./drive');
+
     const res = await requestDriveAccessToken({ prompt: 'consent' });
     if (!res.ok) {
       setDriveConnected(false);
@@ -171,6 +196,7 @@ export function App() {
   }, [auth.authenticated, driveAccountRef, loadWorkspaceData]);
 
   const handleDisconnectDrive = useCallback(async () => {
+    const { disconnectDriveAuth } = await import('./drive');
     await disconnectDriveAuth();
     setDriveConnected(false);
     setDriveAccountRef(null);
@@ -195,23 +221,27 @@ export function App() {
   const viewerVideoMatch = /^\/v\/([^/]+)$/.exec(path);
   if (viewerVideoMatch) {
     return (
-      <ViewerView
-        kind="video"
-        token={decodeURIComponent(viewerVideoMatch[1] ?? '')}
-        auth={auth}
-        onNavigate={navigate}
-      />
+      <Suspense fallback={<RouteFallback />}>
+        <ViewerView
+          kind="video"
+          token={decodeURIComponent(viewerVideoMatch[1] ?? '')}
+          auth={auth}
+          onNavigate={navigate}
+        />
+      </Suspense>
     );
   }
   const viewerTrailMatch = /^\/t\/([^/]+)$/.exec(path);
   if (viewerTrailMatch) {
     return (
-      <ViewerView
-        kind="trail"
-        token={decodeURIComponent(viewerTrailMatch[1] ?? '')}
-        auth={auth}
-        onNavigate={navigate}
-      />
+      <Suspense fallback={<RouteFallback />}>
+        <ViewerView
+          kind="trail"
+          token={decodeURIComponent(viewerTrailMatch[1] ?? '')}
+          auth={auth}
+          onNavigate={navigate}
+        />
+      </Suspense>
     );
   }
 
@@ -224,18 +254,17 @@ export function App() {
     );
   }
 
-  // Public Blog placeholder until Wave 2 SSR connects to satortenet-painel
+  // Fallback for SPA navigation to /blog when running local Vite dev
   if (path === '/blog' || path.startsWith('/blog/')) {
     return (
       <PublicLayout auth={auth} headerVariant="dark" currentPath="/blog" fullBleed onNavigate={navigate}>
         <section className="rk-blog-soon">
           <div className="rk-pub-wrap rk-blog-soon__in">
-            <span className="rk-eyebrow rk-eyebrow--dark">Blog Rekfy · Em breve</span>
+            <span className="rk-eyebrow rk-eyebrow--dark">Blog Rekfy</span>
             <h1>Guias práticos sobre suporte técnico, implantação e treinamentos em vídeo</h1>
             <p>
-              Estamos preparando nossa central editorial integrada ao ecossistema Satortenet com
-              artigos diretos ao ponto sobre gravação de tela, organização em trilhas no Google
-              Drive e atendimento assíncrono de clientes.
+              Em produção, esta rota é servida diretamente pelo Worker SSR estilo BBC conectado ao
+              ecossistema Satortenet.
             </p>
             <div className="rk-row" style={{ justifyContent: 'center', marginTop: 8 }}>
               <button
@@ -244,18 +273,6 @@ export function App() {
                 onClick={() => navigate('/gravar')}
               >
                 <span>Começar a gravar tela</span>
-              </button>
-              <button
-                type="button"
-                className="rk-btn rk-btn--ghost-dark"
-                onClick={() => {
-                  navigate('/');
-                  window.setTimeout(() => {
-                    document.querySelector('#simulador')?.scrollIntoView({ behavior: 'smooth' });
-                  }, 60);
-                }}
-              >
-                <span>Simular trilha no Drive</span>
               </button>
               <a
                 className="rk-btn rk-btn--ghost-dark"
@@ -372,7 +389,7 @@ export function App() {
           {globalNotice}
         </div>
       )}
-      {content}
+      <Suspense fallback={<RouteFallback />}>{content}</Suspense>
     </WorkspaceLayout>
   );
 }

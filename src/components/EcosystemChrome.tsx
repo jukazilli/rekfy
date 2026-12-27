@@ -114,7 +114,7 @@ export function PublicHeader({
         <button
           type="button"
           className="rk-pub-brand"
-          aria-label="Rekfy, início"
+          aria-label="rekfy. satortenet — início"
           onClick={() => handleRouteLink('/')}
         >
           <span className="rk-pub-brand__mark" aria-hidden="true" />
@@ -407,7 +407,7 @@ export function PublicFooter({ onNavigate }: PublicFooterProps) {
             <button
               type="button"
               className="rk-pub-brand"
-              aria-label="Rekfy, início"
+              aria-label="rekfy. satortenet — início"
               onClick={() => onNavigate('/')}
             >
               <span className="rk-pub-brand__mark" aria-hidden="true" />

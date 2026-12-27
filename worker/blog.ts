@@ -77,9 +77,9 @@ function getAdsenseClientId(env: BlogEnv): string {
 
 function buildBlogCsp(adsenseActive: boolean): string {
   if (adsenseActive) {
-    return "default-src 'self'; script-src 'self' 'unsafe-inline' https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://adservice.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; frame-src https://googleads.g.doubleclick.net https://tpc.googlesyndication.com; connect-src 'self' https://pagead2.googlesyndication.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+    return "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://adservice.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; frame-src https://googleads.g.doubleclick.net https://tpc.googlesyndication.com; connect-src 'self' https://cloudflareinsights.com https://pagead2.googlesyndication.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
   }
-  return "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+  return "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 }
 
 function buildSecurityHeaders(adsenseActive = false): Record<string, string> {
@@ -380,7 +380,7 @@ const BLOG_CSS = `
   --dark-line: rgba(191, 216, 248, 0.14);
   --dark-ink: #F8FAFC;
   --dark-muted: #CBD5E1;
-  --accent: #D9433D;
+  --accent: #C93832;
   --accent-soft: #FFF2F1;
   --accent-ink: #A82C26;
   --red: #F04D45;
@@ -503,7 +503,7 @@ a { color: var(--accent-ink); }
 }
 .blog-mast__eyebrow {
   margin: 0 0 8px; font-size: 11px; font-weight: 700;
-  text-transform: uppercase; letter-spacing: 0.9px; color: var(--accent);
+  text-transform: uppercase; letter-spacing: 0.9px; color: var(--accent-ink);
 }
 .blog-mast h1 {
   margin: 0 0 10px; font-size: clamp(28px, 3.8vw, 42px);
@@ -611,7 +611,7 @@ a { color: var(--accent-ink); }
 .article-head { display: grid; gap: 12px; margin-bottom: 24px; }
 .article-kicker {
   margin: 0; font-size: 11px; font-weight: 700;
-  text-transform: uppercase; letter-spacing: 0.8px; color: var(--accent);
+  text-transform: uppercase; letter-spacing: 0.8px; color: var(--accent-ink);
 }
 .article-head h1 {
   margin: 0; font-size: clamp(26px, 3.6vw, 40px);
@@ -704,11 +704,11 @@ a { color: var(--accent-ink); }
 }
 .ftr ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .ftr ul a { color: #94A3B8; text-decoration: none; font-size: 13px; }
-.ftr__soon { color: #64748B; font-size: 13px; }
+.ftr__soon { color: #94A3B8; font-size: 13px; }
 .ftr__bottom {
   margin-top: 34px; padding-top: 18px; border-top: 1px solid rgba(191, 216, 248, 0.1);
   display: flex; justify-content: space-between; align-items: center;
-  gap: 14px; flex-wrap: wrap; font-size: 12px; color: #64748B;
+  gap: 14px; flex-wrap: wrap; font-size: 12px; color: #94A3B8;
 }
 .ftr__bottom span { font-weight: 600; color: #94A3B8; }
 .ftr__bottom p { margin: 0; }
@@ -747,7 +747,7 @@ a { color: var(--accent-ink); }
 function renderHeader(hubUrl: string, accountUrl: string): string {
   return `<header class="hdr">
     <div class="wrap hdr__in">
-      <a class="brand" href="/" aria-label="Rekfy, início">
+      <a class="brand" href="/" aria-label="rekfy. satortenet — início">
         <span class="brand__mark" aria-hidden="true"></span>
         <span class="brand__copy">
           <strong>rekfy<span>.</span></strong>
@@ -800,7 +800,7 @@ function renderFooter(hubUrl: string, accountUrl: string): string {
     <div class="wrap">
       <div class="ftr__grid">
         <div>
-          <a class="brand" href="/" aria-label="Rekfy, início">
+          <a class="brand" href="/" aria-label="rekfy. satortenet — início">
             <span class="brand__mark" aria-hidden="true"></span>
             <span class="brand__copy">
               <strong>rekfy<span>.</span></strong>
