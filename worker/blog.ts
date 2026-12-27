@@ -77,7 +77,7 @@ function getAdsenseClientId(env: BlogEnv): string {
 
 function buildBlogCsp(adsenseActive: boolean): string {
   if (adsenseActive) {
-    return "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://adservice.google.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; frame-src https://googleads.g.doubleclick.net https://tpc.googlesyndication.com; connect-src 'self' https://cloudflareinsights.com https://pagead2.googlesyndication.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+    return "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com https://pagead2.googlesyndication.com https://tpc.googlesyndication.com https://adservice.google.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: https:; frame-src https://googleads.g.doubleclick.net https://tpc.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; connect-src 'self' https://cloudflareinsights.com https://pagead2.googlesyndication.com https://ep1.adtrafficquality.google https://ep2.adtrafficquality.google; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
   }
   return "default-src 'self'; script-src 'self' 'unsafe-inline' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 }
@@ -870,7 +870,8 @@ function renderDocument(params: {
     params.robots ??
     (isProductionEnv(params.env) ? 'index,follow,max-image-preview:large' : 'noindex,nofollow');
   const adsenseHead = params.adsenseClientId
-    ? `<script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${escapeHtml(params.adsenseClientId)}" crossorigin="anonymous"></script>`
+    ? `<meta name="google-adsense-account" content="${escapeHtml(params.adsenseClientId)}" />
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${escapeHtml(params.adsenseClientId)}" crossorigin="anonymous"></script>`
     : '';
   const ldHtml = (params.jsonLdBlocks ?? [])
     .map((block) => `<script type="application/ld+json">${safeJsonLd(block)}</script>`)
