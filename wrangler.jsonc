@@ -1,0 +1,64 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "account_id": "6ca2864905349d134e36feff229ca022",
+  "name": "rekfy-staging",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-26",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true
+    }
+  },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/v/*", "/t/*"]
+  },
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "cdf02f0b0f1b4013bd52b26d6d6d7e24"
+    }
+  ],
+  "services": [
+    {
+      "binding": "ACCOUNT_SERVICE",
+      "service": "satortenet-account"
+    }
+  ],
+  "vars": {
+    "PRODUCT_ID": "rekfy",
+    "ENV_NAME": "staging",
+    "ACCOUNT_URL": "https://account.satortenet.com",
+    "HUB_URL": "https://satortenet.com"
+  },
+  "env": {
+    "production": {
+      "name": "satortenet-rekfy",
+      "workers_dev": false,
+      "routes": [{ "pattern": "rekfy.satortenet.com", "custom_domain": true }],
+      "hyperdrive": [
+        {
+          "binding": "HYPERDRIVE",
+          "id": "cdf02f0b0f1b4013bd52b26d6d6d7e24"
+        }
+      ],
+      "services": [
+        {
+          "binding": "ACCOUNT_SERVICE",
+          "service": "satortenet-account"
+        }
+      ],
+      "vars": {
+        "PRODUCT_ID": "rekfy",
+        "ENV_NAME": "production",
+        "ACCOUNT_URL": "https://account.satortenet.com",
+        "HUB_URL": "https://satortenet.com"
+      }
+    }
+  }
+}

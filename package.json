@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Rekfy — gravador de tela online da Satortenet (Gate 1: motor real e validação Google Drive)",
+  "description": "Rekfy — gravador de tela online da Satortenet (Cloudflare Workers + Static Assets + Hyperdrive + Neon)",
   "engines": {
     "node": ">=22.0.0"
   },
@@ -11,21 +11,30 @@
     "dev": "vite --port 5173",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 4173",
-    "typecheck": "tsc --noEmit",
-    "lint": "eslint src",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "lint": "eslint src worker",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "db:status": "node scripts/db-cli.mjs status",
+    "db:migrate": "node scripts/db-cli.mjs migrate",
+    "db:verify-rls": "node scripts/db-cli.mjs verify-rls",
+    "cf:types": "wrangler types worker-configuration.d.ts",
+    "cf:deploy:staging": "pnpm build && wrangler deploy --env=\"\""
   },
   "dependencies": {
     "lucide-react": "^0.511.0",
+    "pg": "^8.16.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250520.0",
     "@eslint/js": "^9.27.0",
     "@fontsource/poppins": "^5.2.6",
     "@testing-library/jest-dom": "^6.6.3",
     "@testing-library/react": "^16.3.0",
+    "@types/node": "^22.15.21",
+    "@types/pg": "^8.15.4",
     "@types/react": "^19.1.4",
     "@types/react-dom": "^19.1.4",
     "@vitejs/plugin-react": "^4.4.1",
@@ -36,6 +45,7 @@
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.32.1",
     "vite": "^6.3.5",
-    "vitest": "^3.1.4"
+    "vitest": "^3.1.4",
+    "wrangler": "^4.177.0"
   }
 }

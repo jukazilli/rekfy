@@ -104,7 +104,28 @@ export function App() {
   const [uploadedFile, setUploadedFile] = useState<UploadedDriveFile | null>(null);
   const [shareResult, setShareResult] = useState<ShareResult | null>(null);
   const [copyToast, setCopyToast] = useState<string | null>(null);
+  const [backendStatus, setBackendStatus] = useState<string | null>(null);
   const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/health')
+      .then(async (res) => {
+        if (!active || !res.ok) return;
+        const data = (await res.json()) as { env?: string; db?: string; rekfyAppRole?: boolean };
+        if (data.db === 'connected') {
+          setBackendStatus(
+            `${data.env ?? 'staging'} · Neon conectado${data.rekfyAppRole ? ' (RLS)' : ''}`,
+          );
+        }
+      })
+      .catch(() => {
+        // Running Vite dev server without Worker API is expected locally.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const video = liveVideoRef.current;
@@ -359,7 +380,9 @@ export function App() {
               rekfy<span className="rk-brand-dot">.</span>
             </span>
           </div>
-          <span className="rk-badge">Gate 1 · Motor real + Drive</span>
+          <span className="rk-badge">
+            {backendStatus ?? 'Gate 1 · Motor real + Drive'}
+          </span>
         </div>
 
         <nav className="rk-tabs" role="tablist" aria-label="Módulos de validação">
@@ -779,11 +802,11 @@ export function App() {
 
             {!clientId && (
               <div className="rk-alert" style={{ marginBottom: 16 }}>
-                <strong>Falta configurar VITE_GOOGLE_CLIENT_ID em .env.local</strong>
+                <strong>Falta configurar VITE_GOOGLE_CLIENT_ID no build</strong>
                 <span>
-                  Crie um Client ID Web no Google Cloud Console com origem autorizada{' '}
-                  <code>http://localhost:5173</code> e copie o ID para <code>.env.local</code> (fora
-                  do Git). Depois reinicie <code>pnpm dev</code>.
+                  Crie um Client ID Web no Google Cloud Console com esta origem autorizada (
+                  <code>{typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173'}</code>
+                  ), salve em <code>.env.local</code> e execute novo build/deploy.
                 </span>
               </div>
             )}
