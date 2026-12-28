@@ -235,7 +235,8 @@ describe('Rekfy BBC-style SSR Blog & Media Proxy', () => {
     expect(smRes.headers.get('Content-Type')).toContain('application/xml');
     const smXml = await smRes.text();
     expect(smXml).toContain('https://rekfy.satortenet.com/blog/guia-suporte-video-1');
-    expect(smXml).toContain('https://rekfy.satortenet.com/privacidade');
+    expect(smXml).toContain('https://rekfy.satortenet.com/privacidade/');
+    expect(smXml).toContain('https://rekfy.satortenet.com/termos/');
 
     const rssRes = await worker.fetch(
       new Request('https://rekfy.satortenet.com/blog/rss.xml'),

@@ -857,12 +857,10 @@ function renderFooter(hubUrl: string, accountUrl: string): string {
         <div>
           <h3>Ferramentas Satortenet</h3>
           <ul>
-            <li><a href="${escapeHtml(hubUrl)}" rel="noopener noreferrer">Hub Satortenet</a></li>
-            <li><a href="https://tic.satortenet.com" rel="noopener noreferrer">Tic · Tempo e equipes</a></li>
-            <li><a href="https://sellmyfitpenpal.satortenet.com" rel="noopener noreferrer">MyFitPenPal · Rotina e saúde</a></li>
-            <li><a href="${escapeHtml(accountUrl)}" rel="noopener noreferrer">Minha conta Satortenet</a></li>
-            <li><span class="ftr__soon">Linka · em breve</span></li>
-            <li><span class="ftr__soon">Festi · em breve</span></li>
+            <li><a href="${escapeHtml(hubUrl)}/" rel="noopener noreferrer">Hub Satortenet</a></li>
+            <li><a href="https://tic.satortenet.com/" rel="noopener noreferrer">Tic · Tempo e equipes</a></li>
+            <li><a href="https://sellmyfitpenpal.satortenet.com/" rel="noopener noreferrer">MyFitPenPal · Rotina e saúde</a></li>
+            <li><a href="${escapeHtml(accountUrl)}/" rel="noopener noreferrer">Minha conta Satortenet</a></li>
           </ul>
         </div>
         <div>
@@ -870,9 +868,9 @@ function renderFooter(hubUrl: string, accountUrl: string): string {
           <ul>
             <li><a href="/blog">Blog Rekfy</a></li>
             <li><a href="/blog/rss.xml">Feed RSS</a></li>
-            <li><a href="/privacidade">Política de Privacidade</a></li>
-            <li><a href="/termos">Termos de Uso</a></li>
-            <li><a href="${escapeHtml(hubUrl)}/contato" rel="noopener noreferrer">Contato</a></li>
+            <li><a href="/privacidade/">Política de Privacidade</a></li>
+            <li><a href="/termos/">Termos de Uso</a></li>
+            <li><a href="${escapeHtml(hubUrl)}/contato/" rel="noopener noreferrer">Contato</a></li>
           </ul>
         </div>
       </div>
@@ -1476,8 +1474,8 @@ async function handleSitemapXml(env: BlogEnv): Promise<Response> {
   const urls = [
     `<url><loc>${SITE_ORIGIN}/</loc><lastmod>${today}</lastmod><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
     `<url><loc>${SITE_ORIGIN}/blog</loc><lastmod>${today}</lastmod><changefreq>daily</changefreq><priority>0.9</priority></url>`,
-    `<url><loc>${SITE_ORIGIN}/privacidade</loc><lastmod>${today}</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>`,
-    `<url><loc>${SITE_ORIGIN}/termos</loc><lastmod>${today}</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>`,
+    `<url><loc>${SITE_ORIGIN}/privacidade/</loc><lastmod>${today}</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>`,
+    `<url><loc>${SITE_ORIGIN}/termos/</loc><lastmod>${today}</lastmod><changefreq>yearly</changefreq><priority>0.3</priority></url>`,
     ...articles
       .filter((art) => typeof art.slug === 'string' && art.slug.length > 0)
       .map((art) => {

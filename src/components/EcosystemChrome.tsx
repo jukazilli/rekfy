@@ -183,45 +183,27 @@ export function PublicHeader({
                   <span>Uma única conta para todas as ferramentas</span>
                 </div>
                 <div className="rk-eco-menu__list">
-                  {SATORTENET_TOOLS.map((tool) =>
-                    tool.comingSoon || !tool.url ? (
-                      <div key={tool.id} className="rk-eco-item rk-eco-item--off">
-                        <span
-                          className="rk-eco-item__ico"
-                          style={{ background: `${tool.accentColor}1a`, color: tool.accentColor }}
-                        >
-                          <EcosystemIcon icon={tool.icon} />
-                        </span>
-                        <span className="rk-eco-item__body">
-                          <b>
-                            {tool.name}
-                            <em className="rk-eco-badge">Em breve</em>
-                          </b>
-                          <small>{tool.shortLabel}</small>
-                        </span>
-                      </div>
-                    ) : (
-                      <a
-                        key={tool.id}
-                        className="rk-eco-item"
-                        href={tool.url}
-                        rel="noopener noreferrer"
-                        onClick={() => setMenuOpen(false)}
+                  {SATORTENET_TOOLS.filter((tool) => !tool.comingSoon && Boolean(tool.url)).map((tool) => (
+                    <a
+                      key={tool.id}
+                      className="rk-eco-item"
+                      href={tool.url!}
+                      rel="noopener noreferrer"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      <span
+                        className="rk-eco-item__ico"
+                        style={{ background: `${tool.accentColor}1a`, color: tool.accentColor }}
                       >
-                        <span
-                          className="rk-eco-item__ico"
-                          style={{ background: `${tool.accentColor}1a`, color: tool.accentColor }}
-                        >
-                          <EcosystemIcon icon={tool.icon} />
-                        </span>
-                        <span className="rk-eco-item__body">
-                          <b>{tool.name}</b>
-                          <small>{tool.shortLabel}</small>
-                        </span>
-                        <ExternalLink size={14} aria-hidden="true" className="rk-eco-item__ext" />
-                      </a>
-                    ),
-                  )}
+                        <EcosystemIcon icon={tool.icon} />
+                      </span>
+                      <span className="rk-eco-item__body">
+                        <b>{tool.name}</b>
+                        <small>{tool.shortLabel}</small>
+                      </span>
+                      <ExternalLink size={14} aria-hidden="true" className="rk-eco-item__ext" />
+                    </a>
+                  ))}
                 </div>
                 <div className="rk-eco-menu__foot">
                   <a href={HUB_URL} rel="noopener noreferrer" onClick={() => setMenuOpen(false)}>
@@ -311,45 +293,27 @@ export function PublicHeader({
           <div className="rk-pub-drawer__section">
             <span className="rk-pub-drawer__label">Ferramentas Satortenet</span>
             <div className="rk-pub-drawer__tools">
-              {SATORTENET_TOOLS.map((tool) =>
-                tool.comingSoon || !tool.url ? (
-                  <div key={tool.id} className="rk-eco-item rk-eco-item--off">
-                    <span
-                      className="rk-eco-item__ico"
-                      style={{ background: `${tool.accentColor}22`, color: tool.accentColor }}
-                    >
-                      <EcosystemIcon icon={tool.icon} />
-                    </span>
-                    <span className="rk-eco-item__body">
-                      <b>
-                        {tool.name}
-                        <em className="rk-eco-badge">Em breve</em>
-                      </b>
-                      <small>{tool.shortLabel}</small>
-                    </span>
-                  </div>
-                ) : (
-                  <a
-                    key={tool.id}
-                    className="rk-eco-item"
-                    href={tool.url}
-                    rel="noopener noreferrer"
-                    onClick={() => setMobileOpen(false)}
+              {SATORTENET_TOOLS.filter((tool) => !tool.comingSoon && Boolean(tool.url)).map((tool) => (
+                <a
+                  key={tool.id}
+                  className="rk-eco-item"
+                  href={tool.url!}
+                  rel="noopener noreferrer"
+                  onClick={() => setMobileOpen(false)}
+                >
+                  <span
+                    className="rk-eco-item__ico"
+                    style={{ background: `${tool.accentColor}22`, color: tool.accentColor }}
                   >
-                    <span
-                      className="rk-eco-item__ico"
-                      style={{ background: `${tool.accentColor}22`, color: tool.accentColor }}
-                    >
-                      <EcosystemIcon icon={tool.icon} />
-                    </span>
-                    <span className="rk-eco-item__body">
-                      <b>{tool.name}</b>
-                      <small>{tool.shortLabel}</small>
-                    </span>
-                    <ExternalLink size={14} aria-hidden="true" className="rk-eco-item__ext" />
-                  </a>
-                ),
-              )}
+                    <EcosystemIcon icon={tool.icon} />
+                  </span>
+                  <span className="rk-eco-item__body">
+                    <b>{tool.name}</b>
+                    <small>{tool.shortLabel}</small>
+                  </span>
+                  <ExternalLink size={14} aria-hidden="true" className="rk-eco-item__ext" />
+                </a>
+              ))}
             </div>
           </div>
 
@@ -473,25 +437,19 @@ export function PublicFooter({ onNavigate }: PublicFooterProps) {
                 </a>
               </li>
               <li>
-                <a href="https://tic.satortenet.com" rel="noopener noreferrer">
+                <a href="https://tic.satortenet.com/" rel="noopener noreferrer">
                   Tic · Tempo e equipes
                 </a>
               </li>
               <li>
-                <a href="https://sellmyfitpenpal.satortenet.com" rel="noopener noreferrer">
+                <a href="https://sellmyfitpenpal.satortenet.com/" rel="noopener noreferrer">
                   MyFitPenPal · Rotina e saúde
                 </a>
               </li>
               <li>
-                <a href={ACCOUNT_URL} rel="noopener noreferrer">
+                <a href={`${ACCOUNT_URL}/`} rel="noopener noreferrer">
                   Minha conta Satortenet
                 </a>
-              </li>
-              <li>
-                <span className="rk-pub-ftr__soon">Linka · em breve</span>
-              </li>
-              <li>
-                <span className="rk-pub-ftr__soon">Festi · em breve</span>
               </li>
             </ul>
           </div>
@@ -503,18 +461,18 @@ export function PublicFooter({ onNavigate }: PublicFooterProps) {
                 <a href="/blog">Blog Rekfy</a>
               </li>
               <li>
-                <a href="/privacidade">Política de Privacidade</a>
+                <a href="/privacidade/">Política de Privacidade</a>
               </li>
               <li>
-                <a href="/termos">Termos de Uso</a>
+                <a href="/termos/">Termos de Uso</a>
               </li>
               <li>
-                <a href={`${HUB_URL}/sobre`} rel="noopener noreferrer">
+                <a href={`${HUB_URL}/sobre/`} rel="noopener noreferrer">
                   Sobre a Satortenet
                 </a>
               </li>
               <li>
-                <a href={`${HUB_URL}/contato`} rel="noopener noreferrer">
+                <a href={`${HUB_URL}/contato/`} rel="noopener noreferrer">
                   Contato
                 </a>
               </li>
