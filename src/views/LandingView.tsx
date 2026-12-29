@@ -1,20 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowDown,
-  ArrowRight,
-  Check,
   CircleDot,
   Clock,
   Dumbbell,
   ExternalLink,
+  FolderOpen,
   Globe,
   HardDrive,
   LifeBuoy,
   LogIn,
+  Maximize2,
   Monitor,
   Play,
   ShieldCheck,
-  Timer,
   X,
 } from 'lucide-react';
 import { TrailSimulator } from '../components/TrailSimulator';
@@ -23,7 +21,6 @@ import { useScrollReveal } from '../utils/useScrollReveal';
 
 interface ScreenShot {
   readonly id: 'gravador' | 'trilhas' | 'player' | 'espaco';
-  readonly num: string;
   readonly tabLabel: string;
   readonly title: string;
   readonly caption: string;
@@ -35,7 +32,6 @@ interface ScreenShot {
 
 const DEFAULT_SCREEN: ScreenShot = {
   id: 'gravador',
-  num: '01',
   tabLabel: 'Gravador',
   title: 'Estúdio do gravador',
   caption: 'Controles de microfone, áudio da fonte, webcam circular e contagem regressiva de 5 segundos.',
@@ -49,7 +45,6 @@ const REAL_SCREENS: readonly ScreenShot[] = [
   DEFAULT_SCREEN,
   {
     id: 'trilhas',
-    num: '02',
     tabLabel: 'Trilhas',
     title: 'Trilhas no Google Drive',
     caption: 'Cada trilha espelha uma subpasta real em Meu Drive / Rekfy com status privada ou publicada.',
@@ -60,7 +55,6 @@ const REAL_SCREENS: readonly ScreenShot[] = [
   },
   {
     id: 'player',
-    num: '03',
     tabLabel: 'Player limpo',
     title: 'Visão do cliente',
     caption: 'Player amplo 16:9 com lista lateral limpa, índice, duração e zero anúncios ou distrações.',
@@ -71,7 +65,6 @@ const REAL_SCREENS: readonly ScreenShot[] = [
   },
   {
     id: 'espaco',
-    num: '04',
     tabLabel: 'Painel',
     title: 'Espaço de trabalho',
     caption: 'Acesso rápido às últimas gravações, trilhas publicadas e atalho direto para nova captura.',
@@ -148,32 +141,30 @@ export function LandingView({ onNavigate }: LandingViewProps) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [lightboxShot]);
 
-  const scrollToId = (selector: string) => {
-    document.querySelector(selector)?.scrollIntoView({ behavior: 'smooth' });
+  const openLightbox = (shot: ScreenShot, trigger: HTMLButtonElement) => {
+    lastTriggerRef.current = trigger;
+    setLightboxShot(shot);
   };
 
   return (
     <div ref={rootRef} className="rk-ld">
-      {/* 01. HERO ESTÚDIO TECH */}
+      {/* 01. HERO PRODUTO */}
       <section id="topo" className="rk-ld-hero">
-        <div className="rk-ld-hero__beam" aria-hidden="true" />
-        <div className="rk-ld-hero__glow" aria-hidden="true" />
-
-        <div className="rk-pub-wrap rk-ld-hero__grid">
-          <div className="rk-ld-hero__copy">
+        <div className="rk-pub-wrap">
+          <div className="rk-ld-hero__head">
             <p className="rk-ld-kicker">
               <span className="rk-ld-kicker__dot" aria-hidden="true" />
-              <span>Gravador online · Sem instalação · Google Drive</span>
+              <span>Gravador de tela · Google Drive</span>
             </p>
 
             <h1 className="rk-ld-h1">
-              <span className="rk-ld-h1__light">Explique uma vez.</span>{' '}
-              <span className="rk-ld-h1__accent">Compartilhe sempre.</span>
+              Grave sua tela no navegador. Salve direto no Google Drive
+              <span className="rk-brand-dot">.</span>
             </h1>
 
             <p className="rk-ld-lead">
-              Grave sua tela direto no navegador, organize treinamentos em trilhas e envie um único
-              link limpo para seus clientes. Seus vídeos ficam exclusivamente no seu Google Drive.
+              Organize tutoriais e treinamentos em trilhas e compartilhe um link limpo, sem
+              instalar extensões e sem enviar vídeos para servidores de terceiros.
             </p>
 
             <div className="rk-ld-hero__actions">
@@ -182,39 +173,28 @@ export function LandingView({ onNavigate }: LandingViewProps) {
                 className="rk-btn rk-btn--primary rk-btn--hero"
                 onClick={() => onNavigate('/gravar')}
               >
-                <CircleDot size={19} aria-hidden="true" />
-                <span>Começar a gravar agora</span>
-                <ArrowRight size={19} aria-hidden="true" />
+                <CircleDot size={17} aria-hidden="true" />
+                <span>Gravar tela</span>
               </button>
 
-              <div className="rk-ld-hero__secondary">
-                <button
-                  type="button"
-                  className="rk-btn rk-btn--ghost-dark"
-                  onClick={() => onNavigate('/inicio')}
-                >
-                  <span>Abrir meu espaço</span>
-                </button>
-                <button
-                  type="button"
-                  className="rk-ld-textlink"
-                  onClick={() => scrollToId('#simulador')}
-                >
-                  <span>Simular trilha e espaço no Drive</span>
-                  <ArrowDown size={15} aria-hidden="true" />
-                </button>
-              </div>
+              <button
+                type="button"
+                className="rk-btn rk-btn--ghost-dark rk-btn--hero"
+                onClick={() => onNavigate('/inicio')}
+              >
+                <span>Abrir meu espaço</span>
+              </button>
             </div>
 
             <ul className="rk-ld-hero__meta" aria-label="Características principais">
-              <li>Contagem regressiva de 5s</li>
-              <li>Download local sem cadastro</li>
+              <li>Sem instalação</li>
               <li>Escopo mínimo drive.file</li>
-              <li>Zero anúncios no player</li>
+              <li>Download local sem cadastro</li>
+              <li>Player sem anúncios</li>
             </ul>
           </div>
 
-          <div className="rk-ld-hero__visual">
+          <div id="interface" className="rk-ld-hero__visual">
             <div className="rk-stage-frame">
               <div className="rk-stage-frame__bar">
                 <div className="rk-stage-frame__dots" aria-hidden="true">
@@ -223,24 +203,36 @@ export function LandingView({ onNavigate }: LandingViewProps) {
                   <span />
                 </div>
                 <span className="rk-stage-frame__label">{activeHeroShot.stageLabel}</span>
-                <span className="rk-stage-frame__rec">
-                  <i aria-hidden="true" />
-                  REC · 1080p
-                </span>
+                <button
+                  type="button"
+                  className="rk-stage-frame__expand"
+                  onClick={(e) => openLightbox(activeHeroShot, e.currentTarget)}
+                  aria-label={`Ampliar tela ${activeHeroShot.title}`}
+                >
+                  <Maximize2 size={13} aria-hidden="true" />
+                  <span>Ampliar</span>
+                </button>
               </div>
 
-              <div className="rk-stage-frame__screen">
-                <picture key={activeHeroShot.id} className="rk-stage-picture">
-                  <source type="image/avif" srcSet={activeHeroShot.avif} />
-                  <img
-                    src={activeHeroShot.webp}
-                    alt={activeHeroShot.alt}
-                    width={1280}
-                    height={800}
-                    fetchPriority="high"
-                  />
-                </picture>
-              </div>
+              <button
+                type="button"
+                className="rk-stage-frame__trigger"
+                onClick={(e) => openLightbox(activeHeroShot, e.currentTarget)}
+                aria-label={`Abrir visualização ampliada de ${activeHeroShot.title}`}
+              >
+                <div className="rk-stage-frame__screen">
+                  <picture key={activeHeroShot.id} className="rk-stage-picture">
+                    <source type="image/avif" srcSet={activeHeroShot.avif} />
+                    <img
+                      src={activeHeroShot.webp}
+                      alt={activeHeroShot.alt}
+                      width={1280}
+                      height={800}
+                      fetchPriority="high"
+                    />
+                  </picture>
+                </div>
+              </button>
             </div>
 
             <div className="rk-stage-tabs" role="tablist" aria-label="Alternar tela real da Rekfy">
@@ -266,99 +258,75 @@ export function LandingView({ onNavigate }: LandingViewProps) {
         </div>
       </section>
 
-      {/* 02. MARQUEE + DECLARAÇÃO */}
-      <div className="rk-marquee" aria-hidden="true">
-        <div className="rk-marquee__track">
-          <span>GRAVAÇÃO DIRETO NO NAVEGADOR</span><b>·</b>
-          <span>100% NO SEU GOOGLE DRIVE</span><b>·</b>
-          <span>CONTAGEM REGRESSIVA DE 5S</span><b>·</b>
-          <span>ESCOPO MÍNIMO DRIVE.FILE</span><b>·</b>
-          <span>PLAYER LIMPO SEM ANÚNCIOS</span><b>·</b>
-          <span>TRILHAS ORGANIZADAS</span><b>·</b>
-          <span>GRAVAÇÃO DIRETO NO NAVEGADOR</span><b>·</b>
-          <span>100% NO SEU GOOGLE DRIVE</span><b>·</b>
-          <span>CONTAGEM REGRESSIVA DE 5S</span><b>·</b>
-          <span>ESCOPO MÍNIMO DRIVE.FILE</span><b>·</b>
-          <span>PLAYER LIMPO SEM ANÚNCIOS</span><b>·</b>
-          <span>TRILHAS ORGANIZADAS</span><b>·</b>
-        </div>
-      </div>
+      {/* 02. COMO FUNCIONA */}
+      <section id="como-funciona" className="rk-ld-sec rk-ld-sec--features">
+        <div className="rk-pub-wrap">
+          <div className="rk-ld-head rk-reveal">
+            <span className="rk-eyebrow rk-eyebrow--teal">Como funciona</span>
+            <h2>Direto ao ponto, do jeito que a rotina pede.</h2>
+          </div>
 
-      <section className="rk-statement">
-        <div className="rk-pub-wrap rk-statement__in">
-          <h2>Feita para quem explica sistemas todo dia.</h2>
-          <p>
-            Pare de repetir a mesma chamada de suporte ou perder vídeos em conversas antigas. Grave
-            com clareza, organize em pastas reais do seu Google Drive e compartilhe um único link.
-          </p>
-        </div>
-      </section>
+          <div className="rk-features rk-reveal">
+            <article className="rk-feature">
+              <div className="rk-feature__top">
+                <span className="rk-feature__num">01</span>
+                <Monitor size={18} aria-hidden="true" />
+              </div>
+              <h3>Captura no navegador</h3>
+              <p>
+                Escolha tela, janela ou aba com microfone, áudio da fonte e webcam opcional, com
+                contagem regressiva de 5 segundos e recuperação local.
+              </p>
+            </article>
 
-      {/* 03. GALERIA DE TELAS REAIS */}
-      <section id="telas" className="rk-ld-sec rk-ld-sec--gallery">
-        <div className="rk-pub-wrap rk-ld-head rk-ld-head--center rk-reveal">
-          <span className="rk-eyebrow rk-eyebrow--dark">Interface real</span>
-          <h2>
-            <span className="rk-ld-t-light">Por dentro da Rekfy...</span>{' '}
-            <span className="rk-ld-t-accent">em telas reais</span>
-          </h2>
-          <p>
-            Capturas diretas da aplicação em execução, sem ilustrações genéricas. Clique em qualquer
-            tela para ampliar.
-          </p>
-        </div>
+            <article className="rk-feature">
+              <div className="rk-feature__top">
+                <span className="rk-feature__num">02</span>
+                <HardDrive size={18} aria-hidden="true" />
+              </div>
+              <h3>Custódia no seu Drive</h3>
+              <p>
+                Upload direto do navegador para <code>Meu Drive / Rekfy</code> com escopo mínimo{' '}
+                <code>drive.file</code> e consulta da cota disponível antes do envio.
+              </p>
+            </article>
 
-        <div className="rk-gallery-wrap">
-          <div className="rk-gallery-fade rk-gallery-fade--l" aria-hidden="true" />
-          <div className="rk-gallery-fade rk-gallery-fade--r" aria-hidden="true" />
-          <div className="rk-gallery" tabIndex={0} aria-label="Galeria de telas reais da Rekfy">
-            {REAL_SCREENS.map((shot) => (
-              <figure key={shot.id} className="rk-shot">
-                <button
-                  type="button"
-                  className="rk-shot__btn"
-                  onClick={(e) => {
-                    lastTriggerRef.current = e.currentTarget;
-                    setLightboxShot(shot);
-                  }}
-                  aria-label={`Ampliar tela ${shot.title}`}
-                >
-                  <picture>
-                    <source type="image/avif" srcSet={shot.avif} />
-                    <img
-                      src={shot.webp}
-                      alt={shot.alt}
-                      width={1280}
-                      height={800}
-                      loading="lazy"
-                    />
-                  </picture>
-                </button>
-                <figcaption>
-                  <span className="rk-shot__num">{shot.num}</span>
-                  <div>
-                    <strong>{shot.title}</strong>
-                    <small>{shot.caption}</small>
-                  </div>
-                </figcaption>
-              </figure>
-            ))}
+            <article className="rk-feature">
+              <div className="rk-feature__top">
+                <span className="rk-feature__num">03</span>
+                <FolderOpen size={18} aria-hidden="true" />
+              </div>
+              <h3>Trilhas em pastas reais</h3>
+              <p>
+                Cada trilha espelha uma pasta no Drive, mantendo aulas em ordem com publicação
+                controlada e revogação imediata de links.
+              </p>
+            </article>
+
+            <article className="rk-feature">
+              <div className="rk-feature__top">
+                <span className="rk-feature__num">04</span>
+                <Play size={18} aria-hidden="true" />
+              </div>
+              <h3>Player sem distrações</h3>
+              <p>
+                Seu cliente assiste em 16:9 com lista lateral de aulas, sem anúncios e sem precisar
+                criar conta quando o link estiver liberado.
+              </p>
+            </article>
           </div>
         </div>
       </section>
 
-      {/* 04. SIMULADOR INTERATIVO DE TRILHA & DRIVE */}
+      {/* 03. SIMULADOR INTERATIVO DE TRILHA & DRIVE */}
       <section id="simulador" className="rk-ld-sec rk-ld-sec--sim">
         <div className="rk-pub-wrap">
-          <div className="rk-ld-head rk-ld-head--center rk-reveal">
-            <span className="rk-eyebrow rk-eyebrow--dark">Planejamento rápido</span>
-            <h2>
-              <span className="rk-ld-t-light">Simule sua trilha</span>{' '}
-              <span className="rk-ld-t-accent">e o espaço no Drive</span>
-            </h2>
+          <div className="rk-ld-head rk-reveal">
+            <span className="rk-eyebrow rk-eyebrow--dark">Planejamento</span>
+            <h2>Estime o espaço da trilha no Google Drive</h2>
             <p>
-              Escolha um roteiro real de suporte ou implantação, ajuste a duração das aulas e veja
-              na hora o tamanho estimado e a árvore de pastas no Google Drive.
+              Escolha um roteiro de exemplo, ajuste a duração das aulas e visualize a estrutura de
+              pastas.
             </p>
           </div>
 
@@ -368,206 +336,11 @@ export function LandingView({ onNavigate }: LandingViewProps) {
         </div>
       </section>
 
-      {/* 05. COMPARATIVO VS */}
-      <section id="comparativo" className="rk-ld-sec rk-ld-sec--vs">
-        <div className="rk-pub-wrap rk-vs rk-reveal">
-          <div className="rk-vs__col rk-vs__col--old">
-            <h3>Suporte repetitivo ou planos por assento</h3>
-            <ul className="rk-hair-list">
-              <li>
-                <span className="rk-x-mk" aria-hidden="true">×</span>
-                <span>Reuniões repetidas para explicar o mesmo cadastro ou rotina</span>
-              </li>
-              <li>
-                <span className="rk-x-mk" aria-hidden="true">×</span>
-                <span>Vídeos perdidos em grupos de WhatsApp e e-mails antigos</span>
-              </li>
-              <li>
-                <span className="rk-x-mk" aria-hidden="true">×</span>
-                <span>Mensalidades altas por usuário só para hospedar treinamentos curtos</span>
-              </li>
-              <li>
-                <span className="rk-x-mk" aria-hidden="true">×</span>
-                <span>Arquivos presos na nuvem de terceiros sem controle direto</span>
-              </li>
-            </ul>
-          </div>
-
-          <div className="rk-vs__badge" aria-hidden="true">VS</div>
-
-          <div className="rk-vs__col rk-vs__col--new">
-            <h3 className="rk-ld-t-accent">Rekfy + seu Google Drive</h3>
-            <ul className="rk-hair-list">
-              <li>
-                <span className="rk-chk" aria-hidden="true"><Check size={14} /></span>
-                <span>Grava direto no navegador sem instalar programas ou extensões</span>
-              </li>
-              <li>
-                <span className="rk-chk" aria-hidden="true"><Check size={14} /></span>
-                <span>Organiza automaticamente em pastas reais de Meu Drive / Rekfy</span>
-              </li>
-              <li>
-                <span className="rk-chk" aria-hidden="true"><Check size={14} /></span>
-                <span>Player limpo, rápido e sem anúncios para o seu cliente</span>
-              </li>
-              <li>
-                <span className="rk-chk" aria-hidden="true"><Check size={14} /></span>
-                <span>Espectador assiste sem cadastro quando houver permissão</span>
-              </li>
-              <li>
-                <span className="rk-chk" aria-hidden="true"><Check size={14} /></span>
-                <span>Revogação instantânea de link e proteção contra vazamento de referrer</span>
-              </li>
-              <li>
-                <span className="rk-chk" aria-hidden="true"><Check size={14} /></span>
-                <span>Integrada à sua conta única Satortenet</span>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      {/* 06. 4 PILARES */}
-      <section className="rk-ld-sec rk-ld-sec--pillars">
-        <div className="rk-pub-wrap">
-          <div className="rk-ld-head rk-reveal">
-            <span className="rk-eyebrow rk-eyebrow--dark">Confiabilidade prática</span>
-            <h2>
-              <span className="rk-ld-t-light">4 certezas no seu fluxo</span>
-              <br />
-              <span className="rk-ld-t-accent">de suporte e treinamento</span>
-            </h2>
-          </div>
-
-          <div className="rk-pillars rk-reveal">
-            <article className="rk-pillar">
-              <div className="rk-pillar__ico" aria-hidden="true">
-                <Monitor size={22} />
-              </div>
-              <h3>Sem instalação</h3>
-              <p>
-                Abra o navegador, escolha tela, janela ou aba com áudio e comece a gravar em
-                segundos — sem extensões pesadas.
-              </p>
-            </article>
-
-            <article className="rk-pillar">
-              <div className="rk-pillar__ico" aria-hidden="true">
-                <HardDrive size={22} />
-              </div>
-              <h3>100% no seu Drive</h3>
-              <p>
-                Envio direto do navegador para o Google Drive com escopo mínimo{' '}
-                <code>drive.file</code> e leitura transparente da sua cota livre.
-              </p>
-            </article>
-
-            <article className="rk-pillar">
-              <div className="rk-pillar__ico" aria-hidden="true">
-                <Play size={22} />
-              </div>
-              <h3>Player limpo e honesto</h3>
-              <p>
-                Sem anúncios, sem poluição visual e com controles claros de recarga e abertura
-                direta no Drive quando necessário.
-              </p>
-            </article>
-
-            <article className="rk-pillar">
-              <div className="rk-pillar__ico" aria-hidden="true">
-                <Timer size={22} />
-              </div>
-              <h3>Feito para gravações reais</h3>
-              <p>
-                Contagem regressiva de 5 segundos após a permissão, pausa, retomada, ajuste de
-                duração WebM e recuperação de rascunhos locais.
-              </p>
-            </article>
-          </div>
-        </div>
-      </section>
-
-      {/* 07. VITRINE ECOSSISTEMA SATORTENET */}
-      <section id="ecossistema" className="rk-ld-sec rk-ld-sec--eco">
-        <div className="rk-pub-wrap">
-          <div className="rk-ld-head rk-ld-head--center rk-reveal">
-            <span className="rk-eyebrow rk-eyebrow--teal">Ecossistema Satortenet</span>
-            <h2>
-              <span className="rk-ld-t-light">Conheça outras ferramentas</span>{' '}
-              <span className="rk-ld-t-teal">da Satortenet</span>
-            </h2>
-            <p>
-              Uma única conta gratuita conecta utilitários leves, rápidos e pensados para o dia a
-              dia de equipes e pessoas reais.
-            </p>
-          </div>
-
-          <div className="rk-eco-grid rk-reveal">
-            <a
-              className="rk-eco-card"
-              href="https://tic.satortenet.com"
-              rel="noopener noreferrer"
-            >
-              <span className="rk-eco-card__ico" style={{ background: '#2F5BEA22', color: '#6ea8ff' }}>
-                <Clock size={22} aria-hidden="true" />
-              </span>
-              <strong>Tic</strong>
-              <p>
-                Calcule horas trabalhadas, dias úteis, prazos de projeto, capacidade da equipe e
-                escalas de trabalho sem planilhas.
-              </p>
-              <span className="rk-eco-card__cta">
-                <span>Abrir Tic</span>
-                <ExternalLink size={14} aria-hidden="true" />
-              </span>
-            </a>
-
-            <a
-              className="rk-eco-card"
-              href="https://sellmyfitpenpal.satortenet.com"
-              rel="noopener noreferrer"
-            >
-              <span className="rk-eco-card__ico" style={{ background: '#2859D622', color: '#93c5fd' }}>
-                <Dumbbell size={22} aria-hidden="true" />
-              </span>
-              <strong>MyFitPenPal</strong>
-              <p>
-                Organize alimentação brasileira com tabelas TACO/TBCA, receitas pessoais, lembretes,
-                medidas e treinos em ambiente privado.
-              </p>
-              <span className="rk-eco-card__cta">
-                <span>Conhecer MyFitPenPal</span>
-                <ExternalLink size={14} aria-hidden="true" />
-              </span>
-            </a>
-
-            <a className="rk-eco-card" href={HUB_URL} rel="noopener noreferrer">
-              <span className="rk-eco-card__ico" style={{ background: '#08796828', color: '#5eead4' }}>
-                <Globe size={22} aria-hidden="true" />
-              </span>
-              <strong>Hub Satortenet</strong>
-              <p>
-                Acompanhe todas as ferramentas ativas e os próximos lançamentos do ecossistema, como
-                Linka e Festi.
-              </p>
-              <span className="rk-eco-card__cta">
-                <span>Explorar Hub</span>
-                <ExternalLink size={14} aria-hidden="true" />
-              </span>
-            </a>
-          </div>
-        </div>
-      </section>
-
-      {/* 08. FAQ NUMERADO */}
+      {/* 04. DÚVIDAS FREQUENTES */}
       <section id="duvidas" className="rk-ld-sec rk-ld-sec--faq">
         <div className="rk-pub-wrap rk-faq-grid">
           <aside className="rk-faq-aside rk-reveal">
-            <h2>
-              <span className="rk-ld-t-accent">Perguntas</span>
-              <br />
-              <span className="rk-ld-t-light">Frequentes</span>
-            </h2>
+            <h2>Dúvidas frequentes</h2>
             <p>
               Respostas diretas sobre privacidade, Google Drive, processamento de vídeo e acesso dos
               seus clientes.
@@ -575,7 +348,7 @@ export function LandingView({ onNavigate }: LandingViewProps) {
 
             <a className="rk-support-card" href={ACCOUNT_URL} rel="noopener noreferrer">
               <span className="rk-support-card__ico" aria-hidden="true">
-                <LogIn size={19} />
+                <LogIn size={17} />
               </span>
               <span>
                 <strong>MINHA CONTA SATORTENET</strong>
@@ -589,7 +362,7 @@ export function LandingView({ onNavigate }: LandingViewProps) {
               rel="noopener noreferrer"
             >
               <span className="rk-support-card__ico" aria-hidden="true">
-                <LifeBuoy size={19} />
+                <LifeBuoy size={17} />
               </span>
               <span>
                 <strong>ATENDIMENTO E SUPORTE</strong>
@@ -613,6 +386,59 @@ export function LandingView({ onNavigate }: LandingViewProps) {
                 <p>{item.a}</p>
               </details>
             ))}
+          </div>
+        </div>
+      </section>
+
+      {/* 05. ECOSSISTEMA SATORTENET */}
+      <section id="ecossistema" className="rk-ld-sec rk-ld-sec--eco-strip">
+        <div className="rk-pub-wrap">
+          <div className="rk-eco-head rk-reveal">
+            <span className="rk-eyebrow rk-eyebrow--teal">Ecossistema Satortenet</span>
+            <p>Outras ferramentas leves conectadas pela mesma conta.</p>
+          </div>
+
+          <div className="rk-eco-strip rk-reveal">
+            <a
+              className="rk-eco-link"
+              href="https://tic.satortenet.com"
+              rel="noopener noreferrer"
+            >
+              <span className="rk-eco-link__ico" style={{ background: '#2F5BEA22', color: '#6ea8ff' }}>
+                <Clock size={18} aria-hidden="true" />
+              </span>
+              <span className="rk-eco-link__body">
+                <strong>Tic</strong>
+                <small>Horas, dias úteis, prazos e escalas.</small>
+              </span>
+              <ExternalLink size={14} aria-hidden="true" className="rk-eco-link__ext" />
+            </a>
+
+            <a
+              className="rk-eco-link"
+              href="https://sellmyfitpenpal.satortenet.com"
+              rel="noopener noreferrer"
+            >
+              <span className="rk-eco-link__ico" style={{ background: '#2859D622', color: '#93c5fd' }}>
+                <Dumbbell size={18} aria-hidden="true" />
+              </span>
+              <span className="rk-eco-link__body">
+                <strong>MyFitPenPal</strong>
+                <small>Alimentação TACO/TBCA, medidas e treinos.</small>
+              </span>
+              <ExternalLink size={14} aria-hidden="true" className="rk-eco-link__ext" />
+            </a>
+
+            <a className="rk-eco-link" href={HUB_URL} rel="noopener noreferrer">
+              <span className="rk-eco-link__ico" style={{ background: '#08796828', color: '#5eead4' }}>
+                <Globe size={18} aria-hidden="true" />
+              </span>
+              <span className="rk-eco-link__body">
+                <strong>Hub Satortenet</strong>
+                <small>Todas as ferramentas em um só lugar.</small>
+              </span>
+              <ExternalLink size={14} aria-hidden="true" className="rk-eco-link__ext" />
+            </a>
           </div>
         </div>
       </section>

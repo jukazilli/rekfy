@@ -130,9 +130,9 @@ export function PublicHeader({
           <button
             type="button"
             className="rk-pub-nav__link"
-            onClick={() => handleSectionLink('#telas')}
+            onClick={() => handleSectionLink('#como-funciona')}
           >
-            Por dentro
+            Como funciona
           </button>
           <button
             type="button"
@@ -140,13 +140,6 @@ export function PublicHeader({
             onClick={() => handleSectionLink('#simulador')}
           >
             Simulador
-          </button>
-          <button
-            type="button"
-            className="rk-pub-nav__link"
-            onClick={() => handleSectionLink('#comparativo')}
-          >
-            Comparativo
           </button>
           <a
             href="/blog"
@@ -262,14 +255,11 @@ export function PublicHeader({
       {mobileOpen && (
         <div id="rk-mobile-drawer" className="rk-pub-drawer" role="dialog" aria-label="Menu de navegação">
           <div className="rk-pub-drawer__links">
-            <button type="button" onClick={() => handleSectionLink('#telas')}>
-              Por dentro
+            <button type="button" onClick={() => handleSectionLink('#como-funciona')}>
+              Como funciona
             </button>
             <button type="button" onClick={() => handleSectionLink('#simulador')}>
               Simulador de trilha
-            </button>
-            <button type="button" onClick={() => handleSectionLink('#comparativo')}>
-              Comparativo
             </button>
             <a
               href="/blog"
@@ -324,7 +314,7 @@ export function PublicHeader({
               onClick={() => handleRouteLink('/gravar')}
             >
               <CircleDot size={15} aria-hidden="true" />
-              <span>Gravar tela agora</span>
+              <span>Gravar tela</span>
             </button>
             {auth.authenticated ? (
               <button
@@ -401,18 +391,13 @@ export function PublicFooter({ onNavigate }: PublicFooterProps) {
                 </button>
               </li>
               <li>
-                <button type="button" onClick={() => goToSection('#telas')}>
-                  Por dentro
+                <button type="button" onClick={() => goToSection('#como-funciona')}>
+                  Como funciona
                 </button>
               </li>
               <li>
                 <button type="button" onClick={() => goToSection('#simulador')}>
                   Simulador de trilha
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => goToSection('#comparativo')}>
-                  Comparativo
                 </button>
               </li>
               <li>

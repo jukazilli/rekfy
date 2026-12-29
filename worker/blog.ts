@@ -788,9 +788,8 @@ function renderHeader(hubUrl: string, accountUrl: string): string {
         </span>
       </a>
       <nav class="nav" aria-label="Navegação principal">
-        <a href="/#telas">Por dentro</a>
+        <a href="/#como-funciona">Como funciona</a>
         <a href="/#simulador">Simulador</a>
-        <a href="/#comparativo">Comparativo</a>
         <a href="/blog" aria-current="page">Blog</a>
         <a href="/#duvidas">Dúvidas</a>
         <details class="eco-dd">
@@ -813,9 +812,8 @@ function renderHeader(hubUrl: string, accountUrl: string): string {
       <details class="mob-nav">
         <summary aria-label="Abrir menu">☰</summary>
         <nav class="mob-drawer" aria-label="Menu mobile">
-          <a href="/#telas">Por dentro</a>
+          <a href="/#como-funciona">Como funciona</a>
           <a href="/#simulador">Simulador de trilha</a>
-          <a href="/#comparativo">Comparativo</a>
           <a href="/blog">Blog</a>
           <a href="/#duvidas">Dúvidas</a>
           <a href="https://tic.satortenet.com" rel="noopener noreferrer">Tic · Tempo e equipes</a>
@@ -848,9 +846,8 @@ function renderFooter(hubUrl: string, accountUrl: string): string {
           <h3>Rekfy</h3>
           <ul>
             <li><a href="/gravar">Gravar tela</a></li>
-            <li><a href="/#telas">Por dentro</a></li>
+            <li><a href="/#como-funciona">Como funciona</a></li>
             <li><a href="/#simulador">Simulador de trilha</a></li>
-            <li><a href="/#comparativo">Comparativo</a></li>
             <li><a href="/inicio">Meu espaço</a></li>
           </ul>
         </div>
